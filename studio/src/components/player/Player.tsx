@@ -4,6 +4,7 @@ import {
   useState,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   Play,
@@ -18,14 +19,14 @@ import {
   VolumeX,
   Info,
   LoaderCircle,
+  MessageSquare,
 } from "lucide-react";
 import { useClock, type Clock } from "@/lib/clock";
 import { cn, formatTime } from "@/lib/format";
 import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
 import { Scrubber, type ScrubMarker } from "@/components/player/Scrubber";
-import type { Playback } from "@/components/player/usePlayback";
-import type { LivePlayback } from "@/components/player/useLivePlayback";
+import type { StagePlayback } from "@/components/player/useStagePlayback";
 
 const speeds = ["0.25", "0.5", "1", "1.5", "2"].map((value) => ({
   value,
@@ -42,8 +43,11 @@ export function Player({
   overlay,
   sourceRevision,
   aspectRatio,
+  fullscreenTarget,
+  notesOpen,
+  onToggleNotes,
 }: {
-  playback: Playback | LivePlayback;
+  playback: StagePlayback;
   clock: Clock;
   src: string;
   poster?: string;
@@ -52,6 +56,9 @@ export function Player({
   overlay?: ReactNode;
   sourceRevision?: string;
   aspectRatio?: number;
+  fullscreenTarget?: RefObject<HTMLDivElement | null>;
+  notesOpen?: boolean;
+  onToggleNotes?: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const resume = useRef(false);
@@ -59,21 +66,25 @@ export function Player({
   const toast = useToast();
   const { playing, duration, frameLength, error, toggle, seek, step } =
     playback;
-  const live = "iframe" in playback;
-  const available = !live || playback.ready;
+  const live = playback.mode === "live";
+  const available = playback.ready;
 
   useEffect(() => {
     const change = () =>
-      setFullscreen(document.fullscreenElement === root.current);
+      setFullscreen(
+        document.fullscreenElement ===
+          (fullscreenTarget?.current ?? root.current),
+      );
+    change();
     document.addEventListener("fullscreenchange", change);
     return () => document.removeEventListener("fullscreenchange", change);
-  }, []);
+  }, [fullscreenTarget]);
 
   function toggleFullscreen() {
     if (document.fullscreenElement) {
       void document.exitFullscreen();
     } else {
-      root.current
+      (fullscreenTarget?.current ?? root.current)
         ?.requestFullscreen()
         .catch(() =>
           toast("A tela cheia não está disponível neste navegador.", "error"),
@@ -309,6 +320,18 @@ export function Player({
               >
                 <Download size={17} />
               </a>
+            )}
+            {fullscreen && onToggleNotes && (
+              <button
+                className={cn("icon-button", notesOpen && "selected")}
+                aria-label={notesOpen ? "Fechar anotações" : "Abrir anotações"}
+                aria-expanded={notesOpen}
+                aria-controls="preview-notes"
+                data-tooltip={notesOpen ? "Fechar anotações" : "Abrir anotações"}
+                onClick={onToggleNotes}
+              >
+                <MessageSquare size={17} />
+              </button>
             )}
             <button
               className="icon-button"

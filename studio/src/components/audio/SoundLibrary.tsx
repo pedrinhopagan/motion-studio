@@ -1,82 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, FolderInput, Pause, Play } from "lucide-react";
-import type { Library, Project, ProjectFile } from "@shared/contracts";
-import { fileUrl, summaryOptions } from "@/lib/api";
+import { soundCategories } from "@shared/sounds";
+import type { Library } from "@shared/contracts";
+import { summaryOptions } from "@/lib/api";
 import { createClock, useClock, type Clock } from "@/lib/clock";
-import { audioTitle, cn, formatDuration } from "@/lib/format";
+import { cn, formatDuration } from "@/lib/format";
 import { EmptyState } from "@/components/EmptyState";
 import { Select } from "@/components/ui/Select";
 import { useCopy } from "@/components/ui/Toast";
 import { WaveCanvas } from "@/components/audio/WaveCanvas";
+import {
+  soundsOf,
+  soundKindLabels as kindLabels,
+  soundCategoryLabel,
+  type LibrarySound as Sound,
+  type LibrarySoundKind,
+} from "@/lib/sound-library";
 
-type SoundKind = "music" | "effect" | "mix";
-const kindLabels: Record<SoundKind, string> = {
-  music: "Músicas",
-  effect: "Efeitos",
-  mix: "Mixagens",
-};
-interface Sound {
-  key: string;
-  project: Project;
-  file: ProjectFile;
-  url: string;
-  kind: SoundKind;
-  title: string;
-  uses: { label: string; chosen: boolean }[];
-}
-
-// Cada áudio dos projetos, com o papel que tem na trilha: candidata a música,
-// opção de uma camada de efeito ou mixagem de um render.
-function soundsOf(data: Library): Sound[] {
-  return data.projects.flatMap((project) => {
-    const { audition } = project.manifest;
-    return project.files
-      .filter((file) => file.kind === "audio")
-      .map((file) => {
-        const music = audition.music.find((entry) => entry.file === file.path);
-        const effects = audition.effects.flatMap((layer) =>
-          layer.options
-            .filter((option) => option.file === file.path)
-            .map((option) => ({ layer, option })),
-        );
-        const uses = [
-          ...(music || audition.track === file.path
-            ? [
-                {
-                  label: audition.track === file.path ? "Música" : "Candidata",
-                  chosen: audition.track === file.path,
-                },
-              ]
-            : []),
-          ...effects.map(({ layer }) => ({
-            label: layer.name,
-            chosen: layer.selected === file.path,
-          })),
-        ];
-        const kind: SoundKind =
-          file.group === "renders"
-            ? "mix"
-            : effects.length || /\/(sfx|stems)\//.test(file.path)
-              ? "effect"
-              : "music";
-        return {
-          key: `${project.manifest.id}:${file.path}`,
-          project,
-          file,
-          url: fileUrl(data.previewOrigin, file),
-          kind,
-          title:
-            effects[0]?.option.label ??
-            music?.label ??
-            (file.group === "renders"
-              ? `Mixagem da ${file.version}`
-              : audioTitle(file.path)),
-          uses,
-        };
-      });
-  });
-}
+const soundLibraryWaveTone = () => ({ color: "--wave-idle" });
 
 export function SoundLibrary({
   data,
@@ -85,8 +27,9 @@ export function SoundLibrary({
   data: Library;
   search: string;
 }) {
-  const [kind, setKind] = useState<SoundKind | "all">("all");
+  const [kind, setKind] = useState<LibrarySoundKind | "all">("all");
   const [projectId, setProjectId] = useState("all");
+  const [category, setCategory] = useState("all");
   const [current, setCurrent] = useState<string>();
   const [playing, setPlaying] = useState(false);
   const audio = useRef<HTMLAudioElement>(null);
@@ -95,17 +38,18 @@ export function SoundLibrary({
   const sounds = useMemo(() => soundsOf(data), [data]);
   const query = search.toLocaleLowerCase();
   const inProject = sounds.filter(
-    (sound) => projectId === "all" || sound.project.manifest.id === projectId,
+    (sound) => projectId === "all" || sound.projects.some((entry) => entry.manifest.id === projectId),
   );
   const visible = inProject.filter(
     (sound) =>
       (kind === "all" || sound.kind === kind) &&
-      [sound.title, sound.file.path, ...sound.uses.map((use) => use.label)]
+      (category === "all" || sound.category === category) &&
+      [sound.title, sound.description, soundCategoryLabel(sound), sound.file.path, ...sound.uses.map((use) => use.label)]
         .join(" ")
         .toLocaleLowerCase()
         .includes(query),
   );
-  const groups = (Object.keys(kindLabels) as SoundKind[])
+  const groups = (Object.keys(kindLabels) as LibrarySoundKind[])
     .map((group) => ({
       group,
       items: visible
@@ -157,8 +101,7 @@ export function SoundLibrary({
         <div>
           <h1>Sons</h1>
           <p>
-            Músicas, efeitos e mixagens dos projetos. Ouça, compare e copie o
-            nome para pedir ao agent.
+            Um acervo compartilhado, sem sons repetidos. Explore músicas e efeitos por categoria e ouça qualquer trecho.
           </p>
         </div>
         {data.projects.length > 1 && (
@@ -180,15 +123,15 @@ export function SoundLibrary({
       <div className="filter-row">
         <button
           className={cn(kind === "all" && "selected")}
-          onClick={() => setKind("all")}
+          onClick={() => { setKind("all"); setCategory("all"); }}
         >
           Todos <span>{inProject.length}</span>
         </button>
-        {(Object.keys(kindLabels) as SoundKind[]).map((value) => (
+        {(Object.keys(kindLabels) as LibrarySoundKind[]).map((value) => (
           <button
             key={value}
             className={cn(kind === value && "selected")}
-            onClick={() => setKind(value)}
+            onClick={() => { setKind(value); setCategory("all"); }}
           >
             {kindLabels[value]}
             <span>
@@ -196,6 +139,20 @@ export function SoundLibrary({
             </span>
           </button>
         ))}
+      </div>
+      <div className="sound-category-filter">
+        <Select
+          label="Categoria de som"
+          size="sm"
+          value={category}
+          options={[
+            { value: "all", label: "Todas as categorias" },
+            ...Object.entries(soundCategories)
+              .filter(([key, entry]) => (kind === "all" || entry.kind === kind) && inProject.some((sound) => sound.category === key))
+              .map(([value, entry]) => ({ value, label: `${entry.group} · ${entry.label}` })),
+          ]}
+          onChange={setCategory}
+        />
       </div>
       {!groups.length && (
         <EmptyState
@@ -254,7 +211,7 @@ function SoundRow({
 }) {
   const row = useRef<HTMLLIElement>(null);
   const [seen, setSeen] = useState(false);
-  const summary = useQuery({ ...summaryOptions(sound.url), enabled: seen });
+  const { data: summary, isError } = useQuery(summaryOptions(sound.url, seen));
 
   useEffect(() => {
     const observer = new IntersectionObserver(([entry]) => {
@@ -267,7 +224,11 @@ function SoundRow({
     return () => observer.disconnect();
   }, []);
 
-  const duration = summary.data?.duration;
+  const duration = summary?.duration;
+  const uses = [...new Set(sound.uses.map((entry) => entry.label))].map((label) => ({
+    label,
+    chosen: sound.uses.some((entry) => entry.label === label && entry.chosen),
+  }));
   return (
     <li ref={row} className={cn("sound-row", active && "active")}>
       <button
@@ -285,8 +246,9 @@ function SoundRow({
         <strong title={sound.title}>{sound.title}</strong>
         <span>
           <code title={sound.file.path}>{sound.file.name}</code>
-          {showProject && <small>{sound.project.manifest.name}</small>}
-          {sound.uses.map((use) => (
+          <small>{soundCategoryLabel(sound)}</small>
+          {showProject && sound.projects.length > 0 && <small>{sound.projects.length} {sound.projects.length === 1 ? "projeto" : "projetos"}</small>}
+          {uses.map((use) => (
             <small
               key={use.label}
               className={cn("sound-use", use.chosen && "chosen")}
@@ -306,16 +268,16 @@ function SoundRow({
           }
         }}
       >
-        {summary.data ? (
+        {summary ? (
           <WaveCanvas
-            peaks={summary.data.peaks}
+            peaks={summary.peaks}
             from={0}
-            to={summary.data.duration}
-            tone={() => ({ color: "--wave-idle" })}
+            to={summary.duration}
+            tone={soundLibraryWaveTone}
           />
         ) : (
           <span className="lane-status">
-            {summary.isError ? "Não foi possível ler" : ""}
+            {isError ? "Não foi possível ler" : ""}
           </span>
         )}
         {active && duration && <Progress clock={clock} duration={duration} />}

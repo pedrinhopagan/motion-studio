@@ -9,6 +9,8 @@ import "@/styles/ui.css";
 import "@/styles/player.css";
 import "@/styles/timeline.css";
 import "@/styles/audio.css";
+import "@/styles/project-settings.css";
+import "@/styles/organization.css";
 
 const client = new QueryClient({
   defaultOptions: {

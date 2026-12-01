@@ -1,8 +1,7 @@
 .koworker/
 node_modules/
 studio/dist/
-.motion-studio/cache/
-.motion-studio/exports/
+.motion-studio/
 .optmem/
 renders/
 __pycache__/
@@ -12,3 +11,11 @@ __pycache__/
 !.env.example
 *.log
 *.tsbuildinfo
+
+projects/*
+!projects/starter-demo/
+scenes/*
+!scenes/.gitkeep
+!scenes/starter-demo/
+assets/*
+!assets/.gitkeep

@@ -1,27 +1,41 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Plus,
   ArrowLeft,
-  Pencil,
+  Settings2,
   MonitorPlay,
   Files,
   FileText,
   Layers,
   LoaderCircle,
   Download,
+  Clapperboard,
+  Copy,
 } from "lucide-react";
-import type { Library, ProjectFile } from "@shared/contracts";
-import { projectOptions, useStudioWrite } from "@/lib/api";
+import {
+  applyAuditionChoices,
+  auditionChoices,
+  type AuditionChoices,
+  type Library,
+  type Manifest,
+  type ProjectFile,
+} from "@shared/contracts";
+import { projectOptions } from "@/lib/api";
 import { statusLabels, cn } from "@/lib/format";
 import { Workspace } from "@/components/Workspace";
 import { FilesBrowser, type FileEntry } from "@/components/FilesBrowser";
 import { Context } from "@/components/Context";
 import { Versions } from "@/components/Versions";
 import { AddMaterial } from "@/components/AddMaterial";
-import { Modal } from "@/components/Modal";
+import { ProjectSettings } from "@/components/project-settings/ProjectSettings";
+import { videoTypes } from "@shared/project-settings";
 import { ExportFile } from "@/components/ExportFile";
 import { projectHref, type ProjectTab } from "@/lib/route";
+import { adjustmentsPrompt, renderPrompt } from "@/lib/agent-prompts";
+import { createClock } from "@/lib/clock";
+import type { ReviewNoteDraft } from "@/components/ReviewNotes";
+import { useCopy, useToast } from "@/components/ui/Toast";
 
 export function ProjectPage({
   id,
@@ -42,16 +56,25 @@ export function ProjectPage({
     error,
     isRefetchError,
   } = useQuery(projectOptions(id));
+  const [adjustmentBaseline, setAdjustmentBaseline] = useState<Manifest>();
+
+  useEffect(() => {
+    if (project) {
+      setAdjustmentBaseline((current) => current ?? project.manifest);
+    }
+  }, [project]);
+
   const [add, setAdd] = useState<"files" | "text" | "link">();
-  const [edit, setEdit] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [preview, setPreview] = useState<string>();
-  const { mutate: editProject, isPending: isEditing } = useStudioWrite({
-    path: `/api/projects/${id}`,
-    method: "PATCH",
-    message: "Projeto atualizado.",
-    onSuccess: () => setEdit(false),
+  const [choices, setChoices] = useState<AuditionChoices>();
+  const [noteDraft, setNoteDraft] = useState<ReviewNoteDraft>({
+    text: "",
+    timestamp: true,
   });
+  const clock = useMemo(createClock, []);
+  const copy = useCopy();
+  const toast = useToast();
   if (isPending) {
     return (
       <div className="loading-panel">
@@ -73,45 +96,114 @@ export function ProjectPage({
     );
   }
   const open = (file: ProjectFile) => onOpen({ file, project });
-  const selected = preview ?? project.manifest.approvedFile ?? project.latestVideo ?? project.source ?? "";
+  const selected =
+    preview ??
+    project.source ??
+    project.manifest.approvedFile ??
+    project.latestVideo ??
+    "";
   const selectedFile = project.files.find((file) => file.path === selected);
+  const currentChoices = choices ?? auditionChoices(project.manifest.audition);
+  const audition = applyAuditionChoices(
+    project.manifest.audition,
+    currentChoices,
+  );
+
+  const handleCopyAdjustments = async () => {
+    const prompt = adjustmentsPrompt({
+      project,
+      audition,
+      baseline: adjustmentBaseline ?? project.manifest,
+      ...(noteDraft.text.trim()
+        ? {
+            draftNote: {
+              text: noteDraft.text.trim(),
+              ...(noteDraft.timestamp && selected
+                ? { time: Math.round(clock.get() * 100) / 100, file: selected }
+                : {}),
+            },
+          }
+        : {}),
+    });
+
+    if (!prompt) {
+      toast("Não há ajustes pendentes para copiar.", "info");
+      return;
+    }
+
+    await copy(prompt, "Ajustes copiados. Cole na conversa com o agent.");
+  };
+
   return (
     <div className="project-page">
-      <div className="project-heading">
-        <div>
-          <a className="back-link" href="#/">
-            <ArrowLeft size={14} />
-            Todos os projetos
-          </a>
-          <div className="project-title-row">
-            <h1>{project.manifest.name}</h1>
-            <span className={`status status-${project.manifest.status}`}>
-              <i />
-              {statusLabels[project.manifest.status]}
-            </span>
+      <header className="project-header">
+        <div className="project-heading">
+          <div>
+            <div className="project-title-row">
+              <h1 title={project.manifest.name}>{project.manifest.name}</h1>
+              <span className={`status status-${project.manifest.status}`}>
+                <i />
+                {statusLabels[project.manifest.status]}
+              </span>
+              <span className="video-type-badge">
+                {
+                  videoTypes.find(
+                    (item) =>
+                      item.value === project.manifest.settings.videoType,
+                  )?.label
+                }
+              </span>
+              <a
+                className="icon-button"
+                aria-label="Configurações do projeto"
+                data-tooltip="Configurações do projeto"
+                href={projectHref(id, "settings")}
+              >
+                <Settings2 size={15} />
+              </a>
+            </div>
+          </div>
+          <div className="project-actions">
+            <button
+              className="button"
+              data-tooltip="Copiar ajustes pendentes para a próxima versão HTML"
+              onClick={handleCopyAdjustments}
+            >
+              <Copy size={17} />
+              Copiar ajustes
+            </button>
+            <button
+              className="button primary"
+              data-tooltip="Copiar pedido de renderização com todas as decisões"
+              onClick={() =>
+                void copy(
+                  renderPrompt({ project, root: library.root, audition }),
+                  "Pedido de renderização copiado. Cole na conversa com o agent.",
+                )
+              }
+            >
+              <Clapperboard size={17} />
+              Renderizar
+            </button>
+            <button
+              className="button"
+              disabled={!project.files.length}
+              onClick={() => setExporting(true)}
+            >
+              <Download size={17} />
+              Exportar
+            </button>
             <button
               className="icon-button"
-              aria-label="Editar projeto"
-              data-tooltip="Editar projeto"
-              onClick={() => setEdit(true)}
+              aria-label="Adicionar material"
+              data-tooltip="Adicionar material"
+              onClick={() => setAdd("files")}
             >
-              <Pencil size={15} />
+              <Plus size={17} />
             </button>
           </div>
-          <p>
-            {project.manifest.description ||
-              "Adicione contexto e construa a composição, parte por parte."}
-          </p>
         </div>
-        <div className="project-actions">
-          <button className="button" disabled={!project.files.length} onClick={() => setExporting(true)}>
-            <Download size={17} />Exportar
-          </button>
-          <button className="button primary" onClick={() => setAdd("files")}>
-            <Plus size={17} />Adicionar material
-          </button>
-        </div>
-      </div>
+      </header>
       {isRefetchError && (
         <div className="inline-error">
           Não foi possível atualizar os arquivos: {error?.message}
@@ -121,6 +213,7 @@ export function ProjectPage({
         {(
           [
             { id: "workspace", label: "Composição", icon: MonitorPlay },
+            { id: "settings", label: "Configurações", icon: Settings2 },
             {
               id: "context",
               label: "Contexto",
@@ -169,10 +262,19 @@ export function ProjectPage({
           key={id}
           project={project}
           origin={library.previewOrigin}
-          root={library.root}
+          library={library}
+          audition={audition}
+          choices={currentChoices}
+          onChoices={setChoices}
           selected={selected}
           onSelect={setPreview}
+          clock={clock}
+          noteDraft={noteDraft}
+          onNoteDraftChange={setNoteDraft}
         />
+      )}
+      {tab === "settings" && (
+        <ProjectSettings key={id} project={project} root={library.root} />
       )}
       {tab === "context" && (
         <Context project={project} onOpen={open} onAdd={setAdd} />
@@ -200,57 +302,14 @@ export function ProjectPage({
           onClose={() => setAdd(undefined)}
         />
       )}
-      {exporting && <ExportFile project={project} initialFile={selectedFile} origin={library.previewOrigin} root={library.root} onClose={() => setExporting(false)} />}
-      {edit && (
-        <Modal title="Editar projeto" onClose={() => setEdit(false)}>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              const data = new FormData(event.currentTarget);
-              editProject({
-                name: String(data.get("name")),
-                description: String(data.get("description")),
-              });
-            }}
-          >
-            <div className="modal-body form-stack">
-              <label>
-                Nome do projeto
-                <input
-                  name="name"
-                  required
-                  defaultValue={project.manifest.name}
-                  maxLength={120}
-                  autoFocus
-                />
-              </label>
-              <label>
-                Descrição
-                <textarea
-                  name="description"
-                  defaultValue={project.manifest.description}
-                  maxLength={5000}
-                  rows={4}
-                />
-              </label>
-              <p className="helper">
-                A pasta do projeto continua com o identificador {id}.
-              </p>
-            </div>
-            <div className="modal-footer">
-              <button
-                className="button"
-                type="button"
-                onClick={() => setEdit(false)}
-              >
-                Cancelar
-              </button>
-              <button className="button primary" disabled={isEditing}>
-                {isEditing ? "Salvando…" : "Salvar projeto"}
-              </button>
-            </div>
-          </form>
-        </Modal>
+      {exporting && (
+        <ExportFile
+          project={project}
+          initialFile={selectedFile}
+          origin={library.previewOrigin}
+          root={library.root}
+          onClose={() => setExporting(false)}
+        />
       )}
     </div>
   );

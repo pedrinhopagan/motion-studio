@@ -19,6 +19,7 @@ import { cn, formatDateTime, formatBytes, statusLabels } from "@/lib/format";
 import { EmptyState } from "@/components/EmptyState";
 import { projectHref } from "@/lib/route";
 import { Select } from "@/components/ui/Select";
+import { videoTypes, type ProjectSettings } from "@shared/project-settings";
 
 const sortOptions = [
   { value: "updated" as const, label: "Última atualização" },
@@ -37,11 +38,16 @@ export function Library({
   const [filter, setFilter] = useState("all");
   const [view, setView] = useState("grid");
   const [sort, setSort] = useState<"updated" | "name">("updated");
+  const [videoType, setVideoType] = useState<
+    "all" | ProjectSettings["videoType"]
+  >("all");
   const projects = data.projects.filter(
     (project) =>
-      `${project.manifest.name} ${project.manifest.description}`
+      `${project.manifest.name} ${project.manifest.description} ${videoTypes.find((item) => item.value === project.manifest.settings.videoType)?.label}`
         .toLocaleLowerCase()
         .includes(search.toLocaleLowerCase()) &&
+      (videoType === "all" ||
+        project.manifest.settings.videoType === videoType) &&
       (filter === "all" ||
         (filter === "favorite"
           ? project.manifest.favorite
@@ -88,7 +94,7 @@ export function Library({
           ))}
         </div>
       )}
-      {latest && !search && filter === "all" && (
+      {latest && !search && filter === "all" && videoType === "all" && (
         <div className="library-feature">
           <a
             className="featured-preview"
@@ -190,6 +196,14 @@ export function Library({
         </div>
         <div className="list-toolbar">
           <Select
+            label="Tipo de vídeo"
+            size="sm"
+            variant="ghost"
+            value={videoType}
+            options={[{ value: "all", label: "Todos os tipos" }, ...videoTypes]}
+            onChange={setVideoType}
+          />
+          <Select
             label="Ordenar projetos"
             size="sm"
             variant="ghost"
@@ -223,7 +237,7 @@ export function Library({
             origin={data.previewOrigin}
           />
         ))}
-        {filter === "all" && !search && (
+        {filter === "all" && !search && videoType === "all" && (
           <button className="new-project-card" onClick={onCreate}>
             <span>
               <Plus size={23} />
@@ -237,12 +251,13 @@ export function Library({
           </button>
         )}
       </div>
-      {!sorted.length && (search || filter !== "all") && (
-        <EmptyState
-          title="Nenhum projeto encontrado"
-          description="Ajuste a busca ou escolha outra coleção."
-        />
-      )}
+      {!sorted.length &&
+        (search || filter !== "all" || videoType !== "all") && (
+          <EmptyState
+            title="Nenhum projeto encontrado"
+            description="Ajuste a busca ou escolha outra coleção."
+          />
+        )}
       <div className="library-footer">
         <span>
           <span className="connection-dot" />
@@ -317,6 +332,13 @@ function ProjectCard({
         />
       </button>
       <div className="project-card-content">
+        <span className="video-type-badge">
+          {
+            videoTypes.find(
+              (item) => item.value === project.manifest.settings.videoType,
+            )?.label
+          }
+        </span>
         <a href={projectHref(project.manifest.id)}>
           <h3>{project.manifest.name}</h3>
           <ArrowUpRight size={17} />

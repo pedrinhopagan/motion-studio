@@ -1,5 +1,13 @@
 import type { CSSProperties, ReactNode } from "react";
-import { Check, Eye, GitBranch, Layers, Pencil, Plus } from "lucide-react";
+import {
+  Check,
+  Eye,
+  GitBranch,
+  Layers,
+  MonitorPlay,
+  Pencil,
+  Plus,
+} from "lucide-react";
 import type { Project, Scene } from "@shared/contracts";
 import { useClock, type Clock } from "@/lib/clock";
 import { formatTime, shortTime, cn } from "@/lib/format";
@@ -10,24 +18,29 @@ export function sceneIndexAt(scenes: Scene[], time: number) {
 }
 
 // Miniatura da cena: a imagem definida no mapa ou o quadro do meio da cena no
-// render escolhido (ou no mais recente), quando ele cobre a duração do projeto.
-function sceneFrames(project: Project, origin: string) {
-  const video = project.manifest.approvedFile ?? project.latestVideo;
+// render aberto na prévia, quando ele cobre a duração do projeto.
+function sceneFrames(project: Project, origin: string, preview: string) {
+  const video = project.files.find(
+    (file) => file.path === preview && file.kind === "video",
+  )?.path;
   const file = project.files.find((entry) => entry.path === video);
   const info = video ? project.media[video] : undefined;
   const covers =
     !!file && !!info && info.duration >= project.manifest.duration - 0.1;
-  return (scene: Scene) =>
-    scene.thumbnail
-      ? mediaUrl(origin, scene.thumbnail)
-      : covers
-        ? thumbnailUrl(
-            project.manifest.id,
-            file.path,
-            file.modifiedAt,
-            (scene.start + scene.end) / 2,
-          )
-        : undefined;
+  return (scene: Scene) => {
+    if (scene.thumbnail) {
+      return mediaUrl(origin, scene.thumbnail);
+    }
+    if (covers) {
+      return thumbnailUrl(
+        project.manifest.id,
+        file.path,
+        file.modifiedAt,
+        (scene.start + scene.end) / 2,
+      );
+    }
+    return undefined;
+  };
 }
 
 // Cenas e faixas de som dividem o mesmo eixo de tempo: cada linha tem um
@@ -36,6 +49,8 @@ export function Timeline({
   project,
   origin,
   clock,
+  previewLabel,
+  preview,
   onSeek,
   onEdit,
   children,
@@ -43,6 +58,8 @@ export function Timeline({
   project: Project;
   origin: string;
   clock: Clock;
+  previewLabel: string;
+  preview: string;
   onSeek: (time: number) => void;
   onEdit: () => void;
   children?: ReactNode;
@@ -50,7 +67,7 @@ export function Timeline({
   const duration = project.manifest.duration;
   const scenes = project.manifest.scenes;
   const ticks = Array.from({ length: 7 }, (_, index) => (index * duration) / 6);
-  const frame = sceneFrames(project, origin);
+  const frame = sceneFrames(project, origin, preview);
   const active = useClock(clock, (time) => sceneIndexAt(scenes, time));
   return (
     <section className="timeline-panel">
@@ -67,6 +84,14 @@ export function Timeline({
           {scenes.length ? "Editar mapa" : "Adicionar cenas"}
         </button>
       </div>
+      {!!scenes.length && (
+        <p className="timeline-context">
+          {scenes[active]
+            ? `Vendo: ${scenes[active].name}`
+            : "Mapa da composição"}{" "}
+          · {previewLabel}
+        </p>
+      )}
       {!scenes.length && (
         <div className="timeline-empty">
           <p>
@@ -92,6 +117,7 @@ export function Timeline({
             <div className="lane lane-scenes">
               <span className="lane-head">
                 <strong>Cenas</strong>
+                <small>{previewLabel}</small>
               </span>
               <div className="lane-body timeline-track">
                 {scenes.map((scene, index) => {
@@ -153,6 +179,7 @@ export function SceneVariants({
   scenes,
   clock,
   project,
+  origin,
   preview,
   onPreview,
   onChoose,
@@ -161,6 +188,7 @@ export function SceneVariants({
   scenes: Scene[];
   clock: Clock;
   project: Project;
+  origin: string;
   preview: string;
   onPreview: (file: string | undefined, time: number) => void;
   onChoose: (scene: Scene, file: string) => void;
@@ -185,7 +213,7 @@ export function SceneVariants({
               className="text-button"
               onClick={() => onPreview(undefined, scene.start)}
             >
-              Voltar ao render
+              Voltar à composição
             </button>
           )}
         </div>
@@ -195,21 +223,40 @@ export function SceneVariants({
           );
           const chosen = scene.selected === variant.file;
           const current = preview === variant.file;
+          function previewButtonLabel() {
+            if (!file) {
+              return "Sem arquivo";
+            }
+            if (current) {
+              return "Na prévia";
+            }
+            return "Ver";
+          }
           return (
             <div
               key={variant.file}
               className={cn("variant-row", current && "current")}
             >
-              <img
-                src={thumbnailUrl(
-                  project.manifest.id,
-                  variant.file,
-                  file?.modifiedAt,
-                  (scene.start + scene.end) / 2,
-                )}
-                alt=""
-                loading="lazy"
-              />
+              {variant.thumbnail || file?.kind === "video" ? (
+                <img
+                  src={
+                    variant.thumbnail
+                      ? mediaUrl(origin, variant.thumbnail)
+                      : thumbnailUrl(
+                          project.manifest.id,
+                          variant.file,
+                          file?.modifiedAt,
+                          (scene.start + scene.end) / 2,
+                        )
+                  }
+                  alt=""
+                  loading="lazy"
+                />
+              ) : (
+                <span className="variant-source">
+                  <MonitorPlay size={20} />
+                </span>
+              )}
               <div>
                 <strong>
                   {variant.label}
@@ -229,12 +276,12 @@ export function SceneVariants({
                   onClick={() => onPreview(variant.file, scene.start)}
                 >
                   <Eye size={14} />
-                  {file ? (current ? "Na prévia" : "Ver") : "Sem vídeo"}
+                  {previewButtonLabel()}
                 </button>
                 {!chosen && (
                   <button
                     className="button small"
-                    disabled={choosing}
+                    disabled={choosing || !file}
                     onClick={() => onChoose(scene, variant.file)}
                   >
                     <Check size={14} />

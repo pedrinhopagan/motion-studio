@@ -2,20 +2,18 @@ import {
   LayoutGrid,
   Files,
   Bookmark,
-  Plus,
-  ChevronRight,
   FolderOpen,
   Copy,
   CircleHelp,
-  Film,
   PanelLeftClose,
   PanelLeftOpen,
   AudioLines,
 } from "lucide-react";
 import type { Library } from "@shared/contracts";
 import { cn, formatBytes } from "@/lib/format";
-import { projectHref, type Route } from "@/lib/route";
+import { type Route } from "@/lib/route";
 import { useCopy } from "@/components/ui/Toast";
+import { ProjectTree } from "@/components/sidebar/ProjectTree";
 
 const links = [
   { page: "library", href: "#/", label: "Projetos", icon: LayoutGrid },
@@ -57,25 +55,6 @@ export function Sidebar({
           motion<span>studio</span>
         </span>
       </a>
-      <div className="workspace-label">
-        <div className="workspace-avatar">M</div>
-        <div>
-          <strong>Meu workspace</strong>
-          <span>Vídeos e animações</span>
-        </div>
-        <button
-          className="icon-button desktop-collapse"
-          aria-label={collapsed ? "Expandir navegação" : "Recolher navegação"}
-          data-tooltip={collapsed ? "Expandir navegação" : "Recolher navegação"}
-          onClick={onCollapse}
-        >
-          {collapsed ? (
-            <PanelLeftOpen size={16} />
-          ) : (
-            <PanelLeftClose size={16} />
-          )}
-        </button>
-      </div>
       <nav className="primary-nav" aria-label="Navegação principal">
         {links.map((link) => (
           <a
@@ -93,35 +72,13 @@ export function Sidebar({
         ))}
       </nav>
       <div className="sidebar-projects">
-        <div className="sidebar-section-title">
-          <span>Seus projetos</span>
-          <button
-            className="icon-button"
-            aria-label="Criar projeto"
-            data-tooltip="Criar projeto"
-            onClick={onCreate}
-          >
-            <Plus size={16} />
-          </button>
-        </div>
-        {data?.projects.map((project, index) => (
-          <a
-            key={project.manifest.id}
-            href={projectHref(project.manifest.id)}
-            className={cn(currentId === project.manifest.id && "selected")}
-            aria-current={
-              currentId === project.manifest.id ? "page" : undefined
-            }
-          >
-            <span className={`project-avatar project-tone-${index % 3}`}>
-              <Film size={14} />
-            </span>
-            <span title={project.manifest.name}>{project.manifest.name}</span>
-            <ChevronRight size={13} />
-          </a>
-        ))}
-        {data && !data.projects.length && (
-          <p className="sidebar-empty">Seu primeiro projeto começa aqui.</p>
+        {data && (
+          <ProjectTree
+            data={data}
+            currentId={currentId}
+            collapsed={collapsed}
+            onCreate={onCreate}
+          />
         )}
       </div>
       <div className="sidebar-bottom">
@@ -154,6 +111,20 @@ export function Sidebar({
           <span>Motion Studio</span>
           <span>v{__APP_VERSION__}</span>
         </div>
+        <button
+          className="sidebar-collapse desktop-collapse"
+          aria-label={collapsed ? "Expandir navegação" : "Recolher navegação"}
+          data-tooltip={collapsed ? "Expandir navegação" : "Recolher navegação"}
+          aria-expanded={!collapsed}
+          onClick={onCollapse}
+        >
+          {collapsed ? (
+            <PanelLeftOpen size={16} />
+          ) : (
+            <PanelLeftClose size={16} />
+          )}
+          <span>{collapsed ? "Expandir navegação" : "Recolher navegação"}</span>
+        </button>
       </div>
     </aside>
   );

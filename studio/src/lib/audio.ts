@@ -1,8 +1,9 @@
-import type {
-  Audition,
-  SoundHit,
-  SoundLayer,
-  SoundOption,
+import {
+  isMuffled,
+  type Audition,
+  type SoundHit,
+  type SoundLayer,
+  type SoundOption,
 } from "@shared/contracts";
 
 let context: AudioContext | undefined;
@@ -81,17 +82,11 @@ export function audioPeaks(buffer: AudioBuffer) {
   return result;
 }
 
-// Referências da mixagem do agent (skill motion-studio-sound-effects): música
-// em -18,3 LUFS e efeitos com pico de RMS em 30 ms de -24 dBFS, antes do
-// volume de cada um. A soma sobe 13 dB, perto do master em -14 LUFS.
 const musicReference = -18.3;
 const decibels = (value: number) => 10 ** (value / 20);
 const effectReference = 10 ** (-24 / 20);
 const makeup = 10 ** (13 / 20);
 
-// ponytail: loudness como no BS.1770 (blocos de 400 ms, gates de -70 e -10),
-// sem a ponderação K; fica a 1 ou 2 dB do LUFS. Aplicar os filtros se o
-// equilíbrio divergir do render.
 function levelsOf(buffer: AudioBuffer) {
   const cached = levels.get(buffer);
   if (cached) {
@@ -251,7 +246,7 @@ export class AuditionMixer {
   private effectBuffers = new Map<string, AudioBuffer>();
   private settings?: Audition;
   private last?: { time: number; at: number; rate: number };
-  private preview?: AudioBufferSourceNode;
+  private mutedLanes = new Set<string>();
   private element?: HTMLMediaElement;
   private elementSource?: MediaElementAudioSourceNode;
 
@@ -306,15 +301,22 @@ export class AuditionMixer {
     this.effectBuffers = effects;
   }
 
-  configure(settings: Audition) {
+  configure(settings: Audition, mutedLanes: Set<string>) {
     this.settings = settings;
-    this.ramp(this.music.gain, settings.volume);
+    this.mutedLanes = mutedLanes;
+    this.ramp(this.music.gain, mutedLanes.has("music") ? 0 : settings.volume);
     const active =
       !!settings.track || settings.effects.some((layer) => !!layer.selected);
-    this.ramp(this.original.gain, active ? settings.originalVolume : 1);
+    this.ramp(
+      this.original.gain,
+      mutedLanes.has("original") ? 0 : active ? settings.originalVolume : 1,
+    );
     for (const layer of settings.effects) {
       const nodes = this.layerNodes(layer.id);
-      this.ramp(nodes.volume.gain, layer.volume);
+      this.ramp(
+        nodes.volume.gain,
+        mutedLanes.has(`effect:${layer.id}`) ? 0 : layer.volume,
+      );
       const signature = JSON.stringify([selectedOption(layer), layer.hits]);
       if (signature !== nodes.signature) {
         nodes.signature = signature;
@@ -353,7 +355,7 @@ export class AuditionMixer {
       ? Math.min(1, Math.max(0, duration - time) / settings.fadeOut)
       : 1;
     this.ramp(this.envelope.gain, fadeIn * fadeOut);
-    const muffled = settings.muffle.enabled && time < settings.muffle.until;
+    const muffled = isMuffled(settings.muffle, time);
     this.ramp(
       this.filter.frequency,
       muffled ? settings.muffle.cutoff : openFilter,
@@ -363,10 +365,12 @@ export class AuditionMixer {
       const nodes = this.layerNodes(layer.id);
       const option = selectedOption(layer);
       const buffer = option && this.effectBuffers.get(option.file);
-      if (!option || !buffer || !option.stem) {
+      const muted = this.mutedLanes.has(`effect:${layer.id}`);
+      if (!option || !buffer || !option.stem || muted) {
         nodes.stem.stop();
       }
-      if (!option || !buffer) {
+      if (!option || !buffer || muted) {
+        this.cancel(nodes);
         continue;
       }
       if (option.stem) {
@@ -389,17 +393,6 @@ export class AuditionMixer {
     }
   }
 
-  // Toca um som isolado agora, para ouvir a opção com o vídeo parado.
-  play(option: SoundOption, buffer: AudioBuffer, volume: number) {
-    this.preview?.stop();
-    const level = this.ctx.createGain();
-    level.gain.value = volume;
-    level.connect(this.audition);
-    const hit = { time: 0, gain: 0, pan: 0 };
-    this.preview = this.shoot(level, option, buffer, hit, option.attack, 1);
-    this.preview.addEventListener("ended", () => level.disconnect());
-  }
-
   stop() {
     this.last = undefined;
     this.track.stop();
@@ -411,11 +404,19 @@ export class AuditionMixer {
 
   dispose() {
     this.stop();
-    this.preview?.stop();
     this.track.dispose();
-    this.layers.forEach((nodes) => nodes.stem.dispose());
+    this.layers.forEach((nodes) => {
+      nodes.stem.dispose();
+      nodes.volume.disconnect();
+    });
     this.elementSource?.disconnect();
+    this.music.disconnect();
+    this.filter.disconnect();
+    this.envelope.disconnect();
+    this.audition.disconnect();
+    this.original.disconnect();
     this.output.disconnect();
+    this.limiter.disconnect();
   }
 
   private layerNodes(id: string) {
@@ -486,5 +487,107 @@ export class AuditionMixer {
       targets.set(param, value);
       param.setTargetAtTime(value, this.ctx.currentTime, smoothing);
     }
+  }
+}
+
+// Audição isolada com os mesmos níveis da prévia, independente do tempo do vídeo.
+export class AudioSamplePlayer {
+  private readonly ctx = audioContext();
+  private readonly level = this.ctx.createGain();
+  private readonly limiter = this.ctx.createDynamicsCompressor();
+  private source?: AudioBufferSourceNode;
+  private startedAt = 0;
+  private position = 0;
+  private normalization = 1;
+
+  constructor() {
+    this.limiter.threshold.value = -2;
+    this.limiter.knee.value = 0;
+    this.limiter.ratio.value = 20;
+    this.limiter.attack.value = 0.002;
+    this.limiter.release.value = 0.12;
+    this.level.connect(this.limiter).connect(this.ctx.destination);
+  }
+
+  play({
+    buffer,
+    option,
+    volume,
+    kind,
+    position,
+    end,
+    onEnded,
+  }: {
+    buffer: AudioBuffer;
+    option?: SoundOption;
+    volume: number;
+    kind: "music" | "effect";
+    position: number;
+    end?: number;
+    onEnded: () => void;
+  }) {
+    this.pause();
+    const start = option?.start ?? 0;
+    const length = Math.min(
+      buffer.duration - start,
+      option?.duration ?? buffer.duration,
+      (end ?? buffer.duration) - start,
+    );
+
+    if (length <= 0) {
+      throw new Error("O trecho escolhido começa depois do fim do áudio.");
+    }
+
+    this.position = position < length ? position : 0;
+    this.normalization =
+      makeup *
+      (kind === "music"
+        ? musicLevel(buffer)
+        : effectLevel(buffer) * decibels(option?.gain ?? 0));
+    this.setVolume(volume);
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.level);
+    source.onended = () => {
+      source.disconnect();
+      if (this.source === source) {
+        this.source = undefined;
+        this.position = 0;
+        onEnded();
+      }
+    };
+    source.start(0, start + this.position, length - this.position);
+    this.startedAt = this.ctx.currentTime;
+    this.source = source;
+  }
+
+  setVolume(volume: number) {
+    this.level.gain.setTargetAtTime(
+      volume * this.normalization,
+      this.ctx.currentTime,
+      smoothing,
+    );
+  }
+
+  getPosition() {
+    return this.position + (this.source ? this.ctx.currentTime - this.startedAt : 0);
+  }
+
+  pause() {
+    if (this.source) {
+      this.position += this.ctx.currentTime - this.startedAt;
+      this.source.onended = null;
+      this.source.stop();
+      this.source.disconnect();
+      this.source = undefined;
+    }
+
+    return this.position;
+  }
+
+  dispose() {
+    this.pause();
+    this.level.disconnect();
+    this.limiter.disconnect();
   }
 }

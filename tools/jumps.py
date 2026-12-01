@@ -1,25 +1,44 @@
-# python3 tools/jumps.py <frames-dir>
-# Procura saltos de um quadro: diferença entre quadros vizinhos muito acima da vizinhança (inclui a costura do loop).
-import subprocess, sys
+import os
+import subprocess
+import sys
 import numpy as np
 
-N = 240
+if len(sys.argv) < 2:
+    raise SystemExit("Uso: python tools/jumps.py <frames-dir> [fps=60]")
+
+frames_dir = sys.argv[1]
+fps = float(sys.argv[2]) if len(sys.argv) > 2 else 60.0
+size = 240
+pattern = os.path.join(frames_dir, "%04d.png")
 raw = subprocess.run(
-    ["ffmpeg", "-v", "error", "-i", f"{sys.argv[1]}/%04d.png", "-vf", f"scale={N}:{N}:flags=area,format=gray", "-f", "rawvideo", "-"],
-    capture_output=True, check=True,
+    [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-i",
+        pattern,
+        "-vf",
+        f"scale={size}:{size}:flags=area,format=gray",
+        "-f",
+        "rawvideo",
+        "-",
+    ],
+    capture_output=True,
+    check=True,
 ).stdout
-f = np.frombuffer(raw, np.uint8).reshape(-1, N, N).astype(np.float32)
-n = len(f)
-# d[i] = mudança do quadro i-1 para i; d[0] é a costura 1079 → 0
-d = np.array([np.abs(f[i] - f[i - 1]).mean() for i in range(n)])
-flag = []
-for i in range(n):
-    viz = np.delete(d[[(i + k) % n for k in range(-4, 5)]], 4)
-    ref = np.median(viz)
-    if d[i] > 0.4 and d[i] > 3 * ref + 0.15:
-        flag.append((i, d[i], ref))
-print(f"{n} quadros; diferença média {d.mean():.3f}, máxima {d.max():.3f} no quadro {d.argmax()}; costura {d[0]:.3f}")
-for i, v, r in flag:
-    print(f"salto no quadro {i} (t={i / 60:.3f} s): {v:.3f} contra vizinhança {r:.3f}")
-if not flag:
+frames = np.frombuffer(raw, np.uint8).reshape(-1, size, size).astype(np.float32)
+count = len(frames)
+diffs = np.array([np.abs(frames[i] - frames[i - 1]).mean() for i in range(count)])
+flagged = []
+for i in range(count):
+    neighbors = np.delete(diffs[[(i + k) % count for k in range(-4, 5)]], 4)
+    reference = np.median(neighbors)
+    if diffs[i] > 0.4 and diffs[i] > 3 * reference + 0.15:
+        flagged.append((i, diffs[i], reference))
+print(
+    f"{count} quadros; diferença média {diffs.mean():.3f}, máxima {diffs.max():.3f} no quadro {diffs.argmax()}; costura {diffs[0]:.3f}"
+)
+for i, value, reference in flagged:
+    print(f"salto no quadro {i} (t={i / fps:.3f} s): {value:.3f} contra vizinhança {reference:.3f}")
+if not flagged:
     print("nenhum salto de um quadro")

@@ -20,12 +20,17 @@ export function WaveCanvas({
   const [size, setSize] = useState({ width: 0, height: 0 });
 
   useEffect(() => {
-    const observer = new ResizeObserver(([entry]) =>
-      setSize({
-        width: Math.round(entry.contentRect.width),
-        height: Math.round(entry.contentRect.height),
-      }),
-    );
+    const observer = new ResizeObserver(([entry]) => {
+      const width = Math.round(entry.contentRect.width);
+      const height = Math.round(entry.contentRect.height);
+      setSize((previous) => {
+        if (previous.width === width && previous.height === height) {
+          return previous;
+        }
+
+        return { width, height };
+      });
+    });
     observer.observe(canvas.current!);
     return () => observer.disconnect();
   }, []);
@@ -87,7 +92,7 @@ export function WaveCanvas({
       context.fillStyle = color(shade.color);
       context.fillRect(index * step, (height - barHeight) / 2, bar, barHeight);
     }
-  });
+  }, [peaks, from, to, tone, className, size.width, size.height]);
 
   return <canvas ref={canvas} className={className} aria-hidden />;
 }

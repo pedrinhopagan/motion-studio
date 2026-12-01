@@ -14,6 +14,10 @@ export function Tooltips() {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     function hide() {
+      if (!anchor) {
+        return;
+      }
+
       clearTimeout(timer);
 
       if (element.matches(":popover-open")) {

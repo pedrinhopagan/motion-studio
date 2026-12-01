@@ -129,8 +129,14 @@ export function useCopy() {
   return useCallback(
     (text: string, success = "Copiado.") =>
       navigator.clipboard.writeText(text).then(
-        () => toast(success),
-        () => toast("Não foi possível copiar. Confira a permissão.", "error"),
+        () => {
+          toast(success);
+          return true;
+        },
+        () => {
+          toast("Não foi possível copiar. Confira a permissão.", "error");
+          return false;
+        },
       ),
     [toast],
   );

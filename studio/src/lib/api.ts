@@ -66,10 +66,11 @@ export function audioOptions(url: string) {
   });
 }
 
-export function summaryOptions(url: string) {
+export function summaryOptions(url: string, enabled = true) {
   return queryOptions({
     queryKey: ["audio-summary", url],
     queryFn: async () => await summarizeAudio(url),
+    enabled: enabled && !!url,
     staleTime: Infinity,
     retry: false,
     structuralSharing: false,

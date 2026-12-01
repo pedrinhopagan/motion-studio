@@ -1,168 +1,211 @@
 import { useState, type FormEvent } from "react";
+import { ArrowLeft, ArrowRight, Check, LoaderCircle, Plus } from "lucide-react";
 import {
-  ArrowUpRight,
-  LoaderCircle,
-  Plus,
-  Square,
-  RectangleHorizontal,
-  RectangleVertical,
-} from "lucide-react";
-import { projectSchema } from "@shared/contracts";
+  createProjectSchema,
+  projectSchema,
+  type ProjectConfiguration,
+} from "@shared/contracts";
+import {
+  projectSettingsSchema,
+  videoTypePresets,
+} from "@shared/project-settings";
+import { folderOptions, type Organization } from "@shared/organization";
 import { Modal } from "@/components/Modal";
+import { Select } from "@/components/ui/Select";
+import {
+  ConfigurationFields,
+  ConfigurationSummary,
+} from "@/components/project-settings/ConfigurationFields";
 import { useStudioWrite } from "@/lib/api";
 import { cn } from "@/lib/format";
-import { Select } from "@/components/ui/Select";
 
-const fpsOptions = ["24", "30", "60"].map((value) => ({
-  value,
-  label: `${value} fps`,
-}));
+const wizardSteps = [
+  { id: "purpose", label: "Finalidade" },
+  { id: "visual", label: "Direção visual" },
+  { id: "production", label: "Ritmo e áudio" },
+  { id: "review", label: "Revisão" },
+] as const;
 
-const formats = [
-  { label: "Quadrado", ratio: "1:1", width: 1440, height: 1440, icon: Square },
-  {
-    label: "Vertical",
-    ratio: "9:16",
-    width: 1080,
-    height: 1920,
-    icon: RectangleVertical,
-  },
-  {
-    label: "Horizontal",
-    ratio: "16:9",
-    width: 1920,
-    height: 1080,
-    icon: RectangleHorizontal,
-  },
-];
-
-export function CreateProject({ onClose }: { onClose: () => void }) {
-  const [format, setFormat] = useState(0);
-  const [fps, setFps] = useState("60");
+export function CreateProject({
+  onClose,
+  organization,
+}: {
+  onClose: () => void;
+  organization: Organization;
+}) {
+  const [step, setStep] = useState(0);
+  const [reached, setReached] = useState(0);
+  const [brief, setBrief] = useState("");
+  const [folderId, setFolderId] = useState("");
+  const [error, setError] = useState("");
+  const [value, setValue] = useState<ProjectConfiguration>(() => ({
+    name: "",
+    description: "",
+    width: 1440,
+    height: 1440,
+    fps: 60,
+    duration: 30,
+    settings: projectSettingsSchema.parse({
+      videoType: "promotional",
+      ...videoTypePresets.promotional,
+    }),
+  }));
   const { mutate, isPending } = useStudioWrite({
     path: "/api/projects",
     method: "POST",
-    message: "Projeto criado. A base está pronta para receber seu contexto.",
+    message: "Projeto criado com sua direção de produção.",
     onSuccess: (data) => {
       const project = projectSchema.parse(data);
-      location.hash = `/projects/${project.manifest.id}/context`;
+      location.hash = `/projects/${project.manifest.id}/settings`;
       onClose();
     },
   });
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    mutate({
-      name: String(data.get("name")),
-      description: String(data.get("description")),
-      brief: String(data.get("brief")),
-      fps: Number(fps),
-      duration: Number(data.get("duration")),
-      width: formats[format].width,
-      height: formats[format].height,
-    });
+  function handleChange(next: ProjectConfiguration) {
+    if (next.settings.videoType !== value.settings.videoType) {
+      setValue({
+        ...next,
+        settings: {
+          ...next.settings,
+          ...videoTypePresets[next.settings.videoType],
+        },
+      });
+      return;
+    }
+
+    setValue(next);
   }
 
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+
+    if (step < wizardSteps.length - 1) {
+      setReached(Math.max(reached, step + 1));
+      setStep(step + 1);
+      return;
+    }
+
+    const result = createProjectSchema.safeParse({
+      ...value,
+      brief,
+      folderId: folderId || null,
+    });
+
+    if (!result.success) {
+      setError("Revise o nome, o formato e as durações nas etapas anteriores.");
+      return;
+    }
+
+    mutate(result.data);
+  }
+
+  const current = wizardSteps[step];
+  const ActionIcon = step === wizardSteps.length - 1 ? Plus : ArrowRight;
+  const actionLabel = isPending
+    ? "Criando…"
+    : ["Continuar", "Continuar", "Continuar", "Criar projeto"][step];
+
   return (
-    <Modal title="Um novo motion design" onClose={onClose}>
+    <Modal
+      title="Novo projeto"
+      onClose={onClose}
+      wide
+      className="project-wizard"
+    >
       <form onSubmit={handleSubmit}>
-        <div className="modal-body form-stack">
-          <p className="muted">
-            Comece com uma composição vazia. Adicione direção, referências e
-            arquivos conforme o projeto evolui.
-          </p>
-          <label>
-            Nome do projeto
-            <input
-              name="name"
-              required
-              maxLength={120}
-              autoFocus
-              placeholder="Ex.: Lançamento do produto"
-            />
-          </label>
-          <label>
-            Descrição
-            <input
-              name="description"
-              placeholder="O que você quer construir?"
-              maxLength={5000}
-            />
-          </label>
-          <fieldset className="format-field">
-            <legend>Formato da composição</legend>
-            <div className="format-options">
-              {formats.map((item, index) => (
-                <button
-                  key={item.ratio}
-                  className={cn(
-                    "format-option",
-                    format === index && "selected",
-                  )}
-                  type="button"
-                  aria-pressed={format === index}
-                  onClick={() => setFormat(index)}
-                >
-                  <item.icon size={24} />
-                  <strong>{item.label}</strong>
-                  <span>{item.ratio}</span>
-                </button>
-              ))}
+        <nav className="wizard-steps" aria-label="Etapas da criação">
+          {wizardSteps.map((item, index) => (
+            <button
+              type="button"
+              key={item.id}
+              disabled={index > reached || isPending}
+              aria-current={index === step ? "step" : undefined}
+              className={cn(
+                index === step && "selected",
+                index < step && "complete",
+              )}
+              onClick={() => setStep(index)}
+            >
+              <span>{index < step ? <Check size={13} /> : index + 1}</span>
+              {item.label}
+            </button>
+          ))}
+        </nav>
+        <div className="modal-body wizard-body">
+          <fieldset className="configuration-form-body" disabled={isPending}>
+            <div className="wizard-intro">
+              <h3>{current.label}</h3>
+              <p className="muted">
+                {
+                  [
+                    "Separe a finalidade do vídeo da linguagem visual que ele compartilha com os outros projetos.",
+                    "Escolha a linguagem da peça e o formato em que ela será produzida.",
+                    "Defina o ritmo e quais recursos de áudio e texto entram na produção.",
+                    "Confira a direção antes de criar. Tudo poderá ser ajustado nas configurações do projeto.",
+                  ][step]
+                }
+              </p>
             </div>
+            {current.id !== "review" && (
+              <ConfigurationFields
+                section={current.id}
+                value={value}
+                onChange={handleChange}
+              />
+            )}
+            {current.id === "review" && (
+              <div className="form-stack">
+                <h2>{value.name}</h2>
+                <ConfigurationSummary value={value} />
+                <div className="field">
+                  <span>Pasta na sidebar</span>
+                  <Select
+                    label="Pasta na sidebar"
+                    value={folderId}
+                    options={folderOptions(organization.items)}
+                    onChange={setFolderId}
+                  />
+                </div>
+                <label>
+                  Contexto inicial
+                  <textarea
+                    rows={4}
+                    maxLength={500000}
+                    value={brief}
+                    onChange={(event) => setBrief(event.target.value)}
+                    placeholder="Materiais, referências, roteiro ou instruções adicionais…"
+                  />
+                </label>
+              </div>
+            )}
           </fieldset>
-          <div className="two-fields">
-            <label>
-              Duração em segundos
-              <input
-                name="duration"
-                type="number"
-                min="1"
-                max="3600"
-                defaultValue="30"
-                step="0.01"
-                required
-              />
-            </label>
-            <div className="field">
-              <span>Quadros por segundo</span>
-              <Select
-                label="Quadros por segundo"
-                value={fps}
-                options={fpsOptions}
-                onChange={setFps}
-              />
-            </div>
-          </div>
-          <label>
-            Contexto inicial
-            <textarea
-              name="brief"
-              rows={4}
-              placeholder="Objetivo, público, cenas, direção visual, o que precisa aparecer…"
-              maxLength={500000}
-            />
-          </label>
-          <div className="callout">
-            <ArrowUpRight size={18} />
-            <p>
-              O projeto nasce com código de cena, contexto em Markdown e pastas
-              para assets e versões. Os arquivos ficam disponíveis no seu
-              computador.
+          {error && (
+            <p className="inline-error" role="alert">
+              {error}
             </p>
-          </div>
+          )}
         </div>
         <div className="modal-footer">
-          <button className="button" type="button" onClick={onClose}>
-            Cancelar
+          <button
+            className="button"
+            type="button"
+            disabled={isPending}
+            onClick={() => (step ? setStep(step - 1) : onClose())}
+          >
+            <ArrowLeft size={16} />
+            {step ? "Voltar" : "Cancelar"}
           </button>
+          <span className="helper wizard-progress">
+            Etapa {step + 1} de {wizardSteps.length}
+          </span>
           <button className="button primary" disabled={isPending}>
             {isPending ? (
               <LoaderCircle className="spin" size={16} />
             ) : (
-              <Plus size={16} />
+              <ActionIcon size={16} />
             )}
-            {isPending ? "Criando projeto…" : "Criar projeto"}
+            {actionLabel}
           </button>
         </div>
       </form>

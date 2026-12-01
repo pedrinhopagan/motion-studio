@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "id": "starter-demo",
+  "name": "Starter Demo",
+  "description": "Composição de exemplo pronta para testar prévia ao vivo, mapa de cenas, stills e render em vídeo.",
+  "status": "draft",
+  "favorite": false,
+  "width": 1280,
+  "height": 720,
+  "fps": 60,
+  "duration": 6,
+  "settings": {
+    "videoType": "demo",
+    "audience": "Quem acabou de clonar o Motion Studio",
+    "goal": "Validar prévia ao vivo, linha do tempo, captura de stills e exportação MP4",
+    "visualStyle": "typographic",
+    "visualDirection": "Fundo escuro minimalista com geometria suave, destaque tipográfico e loop limpo",
+    "pace": "balanced",
+    "averageSceneDuration": 2,
+    "transition": "motion",
+    "music": false,
+    "soundEffects": false,
+    "narration": false,
+    "captions": false,
+    "callToAction": ""
+  },
+  "createdAt": "2026-12-01T12:00:00.000Z",
+  "contextPaths": [],
+  "scenes": [
+    {
+      "id": "abertura",
+      "name": "Abertura",
+      "start": 0,
+      "end": 2,
+      "description": "Entrada suave do título e dos anéis orbitais em torno do palco.",
+      "variants": [],
+      "selected": ""
+    },
+    {
+      "id": "destaque",
+      "name": "Destaque",
+      "start": 2,
+      "end": 4.2,
+      "description": "Cartão de métricas com barra de progresso animada e curva contínua.",
+      "variants": [],
+      "selected": ""
+    },
+    {
+      "id": "fechamento",
+      "name": "Fechamento",
+      "start": 4.2,
+      "end": 6,
+      "description": "Retorno suave ao estado inicial para fechar o loop sem salto.",
+      "variants": [],
+      "selected": ""
+    }
+  ],
+  "references": [],
+  "notes": [],
+  "audition": {
+    "track": "",
+    "offset": 0,
+    "volume": 0.5,
+    "originalVolume": 0,
+    "fadeIn": 0,
+    "fadeOut": 0,
+    "muffle": {
+      "enabled": false,
+      "until": 0,
+      "cutoff": 2200,
+      "again": []
+    },
+    "music": [],
+    "effects": []
+  }
+}

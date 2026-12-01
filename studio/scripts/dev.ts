@@ -1,3 +1,5 @@
+import { terminateProcess } from "../server/platform";
+
 const children = [
   Bun.spawn(["bun", "server/index.ts"], {
     stdout: "inherit",
@@ -14,11 +16,11 @@ let shutdown: Promise<void> | undefined;
 function stop() {
   shutdown ??= (async () => {
     for (const child of children) {
-      if (child.exitCode === null) child.kill("SIGTERM");
+      terminateProcess(child, false);
     }
     const timeout = setTimeout(() => {
       for (const child of children) {
-        if (child.exitCode === null) child.kill("SIGKILL");
+        terminateProcess(child, true);
       }
     }, 2000);
     try {

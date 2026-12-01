@@ -7,6 +7,7 @@ declare global {
 		motionRenderer: ReturnType<typeof createMotionRenderer>;
 		frameStream: Awaited<ReturnType<typeof connectFrameStream>>;
 		seek: (t: number) => void;
+		prepare?: (t: number) => Promise<void>;
 		seekBlur: (t: number, samples: number, fps?: number) => void;
 		subframes: (t: number) => number;
 	}

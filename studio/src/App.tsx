@@ -106,12 +106,22 @@ export function App() {
           >
             <Menu size={20} />
           </button>
-          <div className="breadcrumb">
-            <FolderOpen size={16} />
-            <span>Workspace</span>
-            <ChevronRight size={13} />
-            <strong>{current?.manifest.name ?? pageTitles[route.page]}</strong>
-          </div>
+          <nav className="breadcrumb" aria-label="Navegação estrutural">
+            <FolderOpen size={16} aria-hidden="true" />
+            {route.page === "project" ? (
+              <a href="#/">Projetos</a>
+            ) : (
+              <span>Workspace</span>
+            )}
+            <ChevronRight
+              size={13}
+              className="breadcrumb-separator"
+              aria-hidden="true"
+            />
+            <strong aria-current="page">
+              {current?.manifest.name ?? pageTitles[route.page]}
+            </strong>
+          </nav>
           <label className="header-search">
             <Search size={16} />
             <input
@@ -202,7 +212,12 @@ export function App() {
           )}
         </main>
       </div>
-      {create && <CreateProject onClose={() => setCreate(false)} />}
+      {create && data && (
+        <CreateProject
+          organization={data.organization}
+          onClose={() => setCreate(false)}
+        />
+      )}
       {file && data && (
         <Suspense>
           <FileViewer

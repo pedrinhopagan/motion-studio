@@ -11,7 +11,7 @@ export function createMotionRenderer({ canvas, draw, duration }) {
 	const source = document.createElement("canvas");
 	source.width = width;
 	source.height = height;
-	const ctx = source.getContext("2d", { willReadFrequently: false });
+	const ctx = source.getContext("2d", { willReadFrequently: true });
 	const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, preserveDrawingBuffer: true });
 
 	if (!ctx || !gl || !gl.getExtension("EXT_color_buffer_float") || !gl.getExtension("EXT_float_blend")) {

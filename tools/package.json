@@ -1,13 +1,14 @@
 {
   "name": "motion-studio-tools",
-  "module": "index.ts",
   "type": "module",
   "private": true,
-  "devDependencies": {
-    "@types/bun": "latest"
+  "scripts": {
+    "install-browser": "playwright-core install chromium",
+    "check": "tsc --noEmit"
   },
-  "peerDependencies": {
-    "typescript": "^7"
+  "devDependencies": {
+    "@types/bun": "^1.3.0",
+    "typescript": "^5.9.0"
   },
   "dependencies": {
     "playwright-core": "^1.63.0"

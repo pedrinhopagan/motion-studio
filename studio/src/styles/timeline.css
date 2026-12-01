@@ -1,6 +1,6 @@
 /* Mapa de cenas e faixas de som no mesmo eixo de tempo */
 .timeline-panel {
-  --lane-head: 104px;
+  --lane-head: 192px;
   --lane-gap: 8px;
   --lane-offset: calc(var(--lane-head) + var(--lane-gap));
   --wave-music: #b5a3fa;
@@ -42,7 +42,7 @@
   display: grid;
   grid-template-columns: var(--lane-head) minmax(0, 1fr);
   gap: var(--lane-gap);
-  height: 32px;
+  height: 40px;
 }
 .lane-head {
   display: flex;
@@ -54,6 +54,47 @@
   background: none;
   color: var(--soft);
   text-align: left;
+}
+.lane-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.lane-controls > .lane-head {
+  flex: 1;
+  min-width: 0;
+}
+.lane-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-shrink: 0;
+  width: 48px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--faint);
+  font-size: 10px;
+}
+.lane-toggle.enabled {
+  color: var(--soft);
+  background: var(--raised);
+}
+.lane-toggle:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.lane-muted > .lane-body {
+  opacity: 0.4;
+}
+.timeline-context {
+  margin: -6px 0 12px;
+  color: var(--faint);
+  font-size: 11px;
 }
 .lane-head > strong {
   display: flex;
@@ -88,7 +129,8 @@ button.lane-head:hover > strong,
   background: #181920;
   cursor: pointer;
 }
-.lane-body > canvas {
+.lane-body > canvas,
+.music-lane > canvas {
   position: absolute;
   top: 3px;
   left: 0;
@@ -117,6 +159,8 @@ button.lane-head:hover > strong,
   height: 46px;
 }
 .music-lane {
+  position: relative;
+  height: 100%;
   cursor: grab;
   touch-action: none;
 }
@@ -124,6 +168,8 @@ button.lane-head:hover > strong,
   cursor: grabbing;
 }
 .lane-body:focus-visible,
+.music-lane:focus-visible,
+.lane-cue:focus-visible,
 .lane-hit:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -143,12 +189,37 @@ button.lane-head:hover > strong,
   position: absolute;
   top: 0;
   bottom: 0;
-  padding: 2px 4px;
-  border-left: 2px solid var(--warning);
+  width: 16px;
+  margin-left: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
   color: var(--warning);
   font-size: 9px;
   line-height: 1;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.lane-cue::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 7px;
+  width: 2px;
+  background: currentColor;
+}
+.lane-cue span {
+  position: absolute;
+  top: 2px;
+  right: 12px;
   pointer-events: none;
+}
+.lane-cue:hover::before,
+.lane-cue:active::before {
+  left: 6px;
+  width: 4px;
 }
 .lane-hit {
   position: absolute;
@@ -186,8 +257,8 @@ button.lane-head:hover > strong,
 .lane-effect.focused > .lane-body {
   box-shadow: inset 0 0 0 1px #b5a3fa55;
 }
-.lane-effect.focused > .lane-head > strong {
-  color: var(--accent);
+.lane-effect.focused .lane-head > strong {
+  color: var(--ink);
 }
 .lane-body.muted {
   --hit: #55566a;
@@ -363,7 +434,7 @@ button.lane-head:hover > strong,
 
 @media (max-width: 650px) {
   .timeline-panel {
-    --lane-head: 68px;
+    --lane-head: 136px;
     --lane-gap: 6px;
     padding: 14px;
   }
@@ -400,5 +471,21 @@ button.lane-head:hover > strong,
   .timeline-title h2,
   .timeline-panel .button.small {
     font-size: 11px;
+  }
+}
+.variant-source {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 5px;
+  background: var(--sidebar);
+  color: var(--faint);
+}
+@media (max-width: 650px) {
+  .variant-source {
+    width: 48px;
+    height: 48px;
+    grid-row: span 2;
   }
 }

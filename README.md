@@ -1,56 +1,69 @@
 <div align="center">
 
-<img src="studio/public/icon.svg" width="96" alt="Motion Studio logo">
+<img src="studio/public/icon.svg" width="88" alt="Logo do Motion Studio">
 
 # Motion Studio
 
-**A local studio for videos made in code.**<br>Preview the scene. Find the sound. Review the next version.
+**Estúdio local para criar, revisar e versionar vídeos feitos em código.**<br>
+Prévia ao vivo, áudio em contexto, anotações por tempo e render portátil para Windows e Linux.
 
-![TypeScript](https://img.shields.io/badge/TypeScript-1d1f25?style=flat-square&logo=typescript&logoColor=white) ![Bun](https://img.shields.io/badge/Bun-1d1f25?style=flat-square&logo=bun&logoColor=white) ![React](https://img.shields.io/badge/React-19-1d1f25?style=flat-square&logo=react&logoColor=white) ![FFmpeg](https://img.shields.io/badge/FFmpeg-1d1f25?style=flat-square&logo=ffmpeg&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-1d1f25?style=flat-square&logo=typescript&logoColor=white)
+![Bun](https://img.shields.io/badge/Bun-1d1f25?style=flat-square&logo=bun&logoColor=white)
+![React](https://img.shields.io/badge/React-19-1d1f25?style=flat-square&logo=react&logoColor=white)
+![FFmpeg](https://img.shields.io/badge/FFmpeg-1d1f25?style=flat-square&logo=ffmpeg&logoColor=white)
 
-[Run locally](#run-locally) · [Project files](#project-files) · [Under the hood](#under-the-hood)
-
-<br>
-
-<img src="docs/screenshots/workspace.webp" alt="Motion Studio workspace with a video preview, scene timeline, music waveform and sound effect lanes">
-
-<sub>A real Dogama video project. Screenshots show the interface in Portuguese.</sub>
+[Instalação](#instalação-windows-e-linux) · [Testar com o exemplo](#testar-com-o-projeto-de-exemplo) · [Estrutura de pastas](#estrutura-de-pastas) · [Skills para agentes](#skills-para-agentes-de-código)
 
 </div>
 
-## From the scene to the final cut
+## O que o Motion Studio faz
 
-I built Motion Studio to keep the videos I make for Dogama together: the composition, sound choices, review notes and rendered versions.
+- **Prévia ao vivo e renders no mesmo palco:** alterne entre a composição HTML ao vivo, alternativas de cena e vídeos MP4 renderizados sem perder volume, velocidade ou repetição.
+- **Mapa de cenas e faixas de áudio sincronizados:** visualize cada cena junto da forma de onda da música e dos marcadores de efeito sonoro, ajustando trecho (`offset`), fades e abafamento em tempo real.
+- **Revisão no tempo exato:** registre anotações presas ao segundo do vídeo, compare dois renders lado a lado e copie o resumo de ajustes ou o pedido de renderização pronto para um agente de código.
+- **Histórico de versões e exportação:** cada render vive em `renders/<projeto>/vN/`, com compressão em duas passadas para compartilhar arquivos menores.
 
-- **Preview code and video together.** Switch between the live HTML composition, rendered videos and scene alternatives.
-- **See the timing.** Map scenes beside the music waveform and sound effect cues, then jump to the moment you want to review.
-- **Choose audio in context.** Compare music candidates and effect options while watching the composition.
-- **Leave a note at the right moment.** Attach feedback to a timestamp and file, then resolve it as the work progresses.
-- **Keep the history.** Compare renders, choose the approved version and export a smaller copy for sharing.
+## Instalação (Windows e Linux)
 
-## Find the sound in context
+### 1. Pré-requisitos
 
-Audition music and effects against the same preview. Adjust the music offset, volume, fades and opening filter; choose each effect layer independently.
+- **[Bun](https://bun.sh)** (obrigatório para rodar o Studio e as ferramentas)
+- **[FFmpeg e ffprobe](https://ffmpeg.org/download.html)** no `PATH` (necessário para miniaturas, metadados de mídia, exportação comprimida e render MP4)
+- **Chromium do Playwright** (opcional, necessário apenas para gerar stills e renderizar MP4 pela linha de comando)
 
-<p align="center">
-  <img src="docs/screenshots/sounds.webp" alt="Music candidates, offset and fade controls, and sound effect layers with individual choices and volumes">
-</p>
+<details>
+<summary>Comandos rápidos de instalação no Windows (PowerShell)</summary>
 
-Audio choices stay in the project manifest, ready for the next mix and render.
+```powershell
+# Bun
+powershell -c "irm bun.sh/install.ps1 | iex"
 
-## Review the next version
+# FFmpeg (inclui ffprobe)
+winget install Gyan.FFmpeg
+```
 
-Keep each render under a new version folder. The Studio discovers the files, groups the results and lets you compare two videos with synchronized playback.
+Reinicie o terminal após instalar para atualizar o `PATH`.
 
-<p align="center">
-  <img src="docs/screenshots/versions.webp" alt="Version history with video previews, render details, export controls and an approved version">
-</p>
+</details>
 
-The chosen render, timestamped notes and resolved feedback stay with the project.
+<details>
+<summary>Comandos rápidos de instalação no Linux</summary>
 
-## Run locally
+```bash
+# Bun
+curl -fsSL https://bun.sh/install | bash
 
-Requires [Bun](https://bun.sh), [FFmpeg and ffprobe](https://ffmpeg.org/download.html). Run these commands from a terminal:
+# FFmpeg (Debian / Ubuntu)
+sudo apt update && sudo apt install -y ffmpeg
+
+# Opcional para copiar arquivos direto para a área de transferência no Linux:
+# Wayland: sudo apt install -y wl-clipboard
+# X11:     sudo apt install -y xclip
+```
+
+</details>
+
+### 2. Clonar e rodar
 
 ```bash
 git clone https://github.com/pedrinhopagan/motion-studio.git
@@ -60,50 +73,96 @@ bun run build
 bun run start
 ```
 
-Open [localhost:4318](http://localhost:4318). The app reads and writes project files inside the cloned repository. The bundled Dogama composition includes its scene map and audio choices; local review documents and rendered versions are not included.
+Abra **[http://127.0.0.1:4318](http://127.0.0.1:4318)** no navegador.
 
-For development, run `bun run dev` and open [localhost:4317](http://localhost:4317). The API uses port `4318`; composition previews use `4319`.
+Para desenvolvimento com hot reload na interface:
 
-<details>
-<summary>Rendering tools</summary>
+```bash
+bun run dev
+```
 
-The Studio previews compositions and reviews results. The scripts in `tools/` render the scene code into files:
+A interface abre em `http://127.0.0.1:4317`, a API local roda em `4318` e o servidor de prévia em `4319`.
 
-| Tool | Purpose |
+### 3. Preparar renderização de vídeo e stills (opcional)
+
+Se quiser renderizar MP4 e capturar stills pela CLI (`tools/`), instale o Chromium gerenciado pelo Playwright uma única vez:
+
+```bash
+bun run setup:render
+```
+
+## Testar com o projeto de exemplo
+
+O repositório já inclui o projeto neutro **`starter-demo`** (`1280×720`, 60 fps, 6 segundos, 3 cenas mapeadas):
+
+1. Abra o Studio e clique em **Starter Demo** para testar a prévia ao vivo e o mapa de cenas.
+2. Gere stills das três cenas:
+
+```bash
+bun tools/still.ts starter-demo renders/starter-demo/v1/stills abertura=1 destaque=3.1 fechamento=5.1
+```
+
+3. Renderize o vídeo MP4:
+
+```bash
+bun tools/render.ts starter-demo renders/starter-demo/v1/starter-demo.mp4
+```
+
+O render aparece automaticamente na aba **Versões** do Studio (a interface atualiza a cada 5 segundos).
+
+### Opções de renderização (Windows e Linux)
+
+- No **Linux** com `/dev/dri/renderD128` e `h264_vaapi`, o encoder usa VAAPI automaticamente; em qualquer outro ambiente (**Windows**, macOS ou Linux sem VAAPI), usa **`libx264`** automaticamente.
+- Se a máquina não tiver GPU acelerada para WebGL2 no Chromium headless, `tools/browser.ts` alterna automaticamente para renderização por software.
+- Variáveis opcionais de controle:
+
+| Variável | Valores | Uso |
+| --- | --- | --- |
+| `STUDIO_PORT` | padrão `4318` | Porta do servidor principal |
+| `STUDIO_PREVIEW_PORT` | padrão `4319` | Porta do servidor de prévia das composições |
+| `STUDIO_ROOT` | caminho absoluto | Aponta o Studio para outra pasta de workspace |
+| `MOTION_ENCODER` | `auto`, `vaapi`, `x264` | Força o encoder FFmpeg em `tools/render.ts` |
+| `MOTION_SOFTWARE` | `1` | Força renderização por software no Chromium |
+| `MOTION_CHROME` | caminho do executável | Usa um binário Chromium específico |
+| `MOTION_PARAMS` | ex.: `opcao=b` | Passa parâmetros de query para renderizar variantes de cena |
+
+## Estrutura de pastas
+
+Cada projeto compartilha o mesmo identificador (`<projeto>`) em quatro pastas:
+
+| Caminho | Conteúdo |
 | --- | --- |
-| [render.ts](tools/render.ts) | Render an MP4 or a sequence of frames, with an optional audio track |
-| [still.ts](tools/still.ts) | Capture named stills at specific timestamps |
+| `projects/<projeto>/motion.json` | Manifesto com cenas, escolhas de áudio, anotações e aprovação |
+| `projects/<projeto>/context/` | Briefings, roteiros e documentos editáveis na interface |
+| `scenes/<projeto>/` | Código HTML/JS da composição (`core.js`, `scene.js`, `index.html`) |
+| `assets/<projeto>/` | Imagens, fontes, músicas e efeitos sonoros |
+| `renders/<projeto>/vN/` | Vídeos renderizados, stills e snapshots da fonte |
 
-These scripts currently target Linux with GPU rendering. They expect a Playwright Chromium headless shell under `~/.cache/ms-playwright`; MP4 encoding uses FFmpeg VAAPI at `/dev/dri/renderD128`.
+Se quiser manter um catálogo compartilhado de músicas e efeitos entre projetos, adicione arquivos em `assets/_sounds/` com um `assets/_sounds/catalog.json` (opcional; o Studio funciona normalmente sem ele).
 
-Command arguments are documented at the top of each script. Store each result in a new `renders/<project>/vN/` folder to keep earlier versions available.
+Por padrão, o `.gitignore` mantém seus novos projetos locais, renders e organização de pastas (`.motion-studio/`) fora do Git, versionando apenas o app e o exemplo `starter-demo`.
 
-</details>
+## Skills para agentes de código
 
-## Project files
+O repositório inclui cinco skills prontas em `.agents/skills/` para trabalhar com agentes de código (Codex, Claude Code, Antigravity, entre outros):
 
-Each project keeps its source, materials and decisions on disk:
-
-| Path | What lives there |
+| Skill | Quando usar |
 | --- | --- |
-| `projects/<project>/motion.json` | Scene map, audio choices, review notes and approval state |
-| `projects/<project>/context/` | Briefs and supporting documents |
-| `scenes/<project>/` | HTML and JavaScript composition source |
-| `assets/<project>/` | Images, fonts, music and sound effects |
-| `renders/<project>/vN/` | Rendered videos and version materials |
+| `motion-studio` | Fluxo geral, manifesto `motion.json` e organização das etapas |
+| `motion-studio-scene` | Mapa de cenas, contrato do código, stills e alternativas visuais |
+| `motion-studio-music` | Curadoria, medição de drop e alinhamento de músicas |
+| `motion-studio-sound-effects` | Camadas de efeito, tempos por código e níveis de referência |
+| `motion-studio-render` | Renderização explícita, mixagem final e checagens de entrega |
 
-Create a project in the Studio to generate the manifest and a starter composition. Edit the scene code with your editor or coding agent; review it in the Studio.
+Agentes compatíveis com `.agents/skills/` descobrem essas skills automaticamente ao abrir o repositório. Caso sua ferramenta leia apenas uma pasta global (como `~/.claude/skills/` ou `~/.agents/skills/`), copie ou crie links simbólicos para as pastas dentro de `.agents/skills/`.
 
-## Under the hood
+## Scripts disponíveis
 
-| Layer | Built with |
+| Comando | Ação |
 | --- | --- |
-| Interface | React, TypeScript, Vite and TanStack Query |
-| Local API | Bun, bound to loopback |
-| Project format | JSON manifests validated with Zod, plus files on disk |
-| Live preview | HTML compositions, Canvas 2D, WebGL and Web Audio |
-| Media tools | FFmpeg, ffprobe and Playwright Chromium |
-
-<div align="center">
-<sub>Built by <a href="https://www.devpedropagan.com.br/">Pedro Pagan</a> · <a href="https://www.devpedropagan.com.br/motion-studio">Project story</a></sub>
-</div>
+| `bun run setup` | Instala dependências de `studio/` e `tools/` |
+| `bun run setup:render` | Instala o Chromium do Playwright para `tools/` |
+| `bun run build` | Gera o bundle de produção do Studio |
+| `bun run start` | Inicia o Studio em `http://127.0.0.1:4318` |
+| `bun run dev` | Inicia API + Vite em modo de desenvolvimento |
+| `bun run check` | Roda verificação de tipos (`tsc --noEmit`) em `studio/` e `tools/` |

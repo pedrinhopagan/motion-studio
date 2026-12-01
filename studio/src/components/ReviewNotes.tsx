@@ -1,29 +1,37 @@
 import { useState, type FormEvent } from "react";
-import { Check, MessageSquare, Clock3 } from "lucide-react";
+import { Check, MessageSquare, Clock3, Pencil, Trash2 } from "lucide-react";
 import type { Project, Note } from "@shared/contracts";
 import { useStudioWrite } from "@/lib/api";
 import { useClock, type Clock } from "@/lib/clock";
 import { formatTime, cn } from "@/lib/format";
+
+export type ReviewNoteDraft = {
+  text: string;
+  timestamp: boolean;
+};
 
 export function ReviewNotes({
   project,
   clock,
   selected,
   onSeek,
+  draft,
+  onDraftChange,
 }: {
   project: Project;
   clock: Clock;
   selected: string;
   onSeek: (note: Note) => void;
+  draft: ReviewNoteDraft;
+  onDraftChange: (draft: ReviewNoteDraft) => void;
 }) {
-  const [text, setText] = useState("");
-  const [timestamp, setTimestamp] = useState(!!selected);
+  const { text, timestamp } = draft;
   const [showResolved, setShowResolved] = useState(false);
   const { mutate, isPending } = useStudioWrite({
     path: `/api/projects/${project.manifest.id}/notes`,
     method: "POST",
     message: "Anotação salva no projeto.",
-    onSuccess: () => setText(""),
+    onSuccess: () => onDraftChange({ ...draft, text: "" }),
   });
   const notes = [...project.manifest.notes]
     .filter((note) => showResolved || !note.resolved)
@@ -52,7 +60,9 @@ export function ReviewNotes({
           Nova anotação
           <textarea
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) =>
+              onDraftChange({ ...draft, text: event.target.value })
+            }
             required
             rows={4}
             maxLength={10000}
@@ -63,7 +73,9 @@ export function ReviewNotes({
           <input
             type="checkbox"
             checked={!!selected && timestamp}
-            onChange={(event) => setTimestamp(event.target.checked)}
+            onChange={(event) =>
+              onDraftChange({ ...draft, timestamp: event.target.checked })
+            }
             disabled={!selected}
           />
           <Clock3 size={13} />
@@ -121,11 +133,33 @@ function NoteItem({
   projectId: string;
   onSeek: () => void;
 }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(note.text);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const { mutate, isPending } = useStudioWrite({
     path: `/api/projects/${projectId}/notes/${note.id}`,
     method: "PATCH",
     message: "",
+    onSuccess: () => setEditing(false),
   });
+  const { mutate: remove, isPending: isDeleting } = useStudioWrite({
+    path: `/api/projects/${projectId}/notes/${note.id}`,
+    method: "DELETE",
+    message: "Anotação removida do projeto.",
+  });
+  const busy = isPending || isDeleting;
+
+  function handleEdit() {
+    setText(note.text);
+    setConfirmDelete(false);
+    setEditing(true);
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    mutate({ text });
+  }
+
   return (
     <article className={cn("review-note", note.resolved && "resolved")}>
       <div>
@@ -137,23 +171,103 @@ function NoteItem({
         ) : (
           <span className="helper">Projeto</span>
         )}
-        <button
-          className={cn("resolve-note", note.resolved && "selected")}
-          aria-label={
-            note.resolved ? "Reabrir anotação" : "Marcar como resolvida"
-          }
-          data-tooltip={note.resolved ? "Reabrir" : "Resolver"}
-          disabled={isPending}
-          onClick={() => mutate({ resolved: !note.resolved })}
-        >
-          <Check size={14} />
-        </button>
+        <div className="note-actions">
+          <button
+            className="icon-button"
+            aria-label="Editar anotação"
+            data-tooltip="Editar anotação"
+            disabled={busy || editing || confirmDelete}
+            onClick={handleEdit}
+          >
+            <Pencil size={14} />
+          </button>
+          <button
+            className="icon-button note-delete"
+            aria-label="Remover anotação"
+            data-tooltip="Remover anotação"
+            disabled={busy || editing || confirmDelete}
+            onClick={() => setConfirmDelete(true)}
+          >
+            <Trash2 size={14} />
+          </button>
+          <button
+            className={cn("resolve-note", note.resolved && "selected")}
+            aria-label={
+              note.resolved ? "Reabrir anotação" : "Marcar como resolvida"
+            }
+            data-tooltip={note.resolved ? "Reabrir" : "Resolver"}
+            disabled={busy || editing || confirmDelete}
+            onClick={() => mutate({ resolved: !note.resolved })}
+          >
+            <Check size={14} />
+          </button>
+        </div>
       </div>
-      <p>{note.text}</p>
+      {editing ? (
+        <form className="note-form note-edit" onSubmit={handleSubmit}>
+          <label>
+            Editar anotação
+            <textarea
+              autoFocus
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              required
+              rows={4}
+              maxLength={10000}
+              disabled={busy}
+            />
+          </label>
+          <div className="note-form-actions">
+            <button
+              type="button"
+              className="button small"
+              disabled={busy}
+              onClick={() => setEditing(false)}
+            >
+              Cancelar
+            </button>
+            <button
+              className="button primary small"
+              disabled={busy || !text.trim()}
+            >
+              {isPending ? "Salvando…" : "Salvar"}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <p>{note.text}</p>
+      )}
       {note.file && (
         <small title={note.file}>
           {note.file.split("/").slice(-2).join("/")}
         </small>
+      )}
+      {confirmDelete && (
+        <div
+          className="note-delete-confirm"
+          role="group"
+          aria-label="Confirmar remoção"
+        >
+          <p>Remover esta anotação? Essa ação não pode ser desfeita.</p>
+          <div className="note-form-actions">
+            <button
+              type="button"
+              className="button small"
+              disabled={busy}
+              onClick={() => setConfirmDelete(false)}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className="button small note-delete"
+              disabled={busy}
+              onClick={() => remove({})}
+            >
+              {isDeleting ? "Removendo…" : "Remover"}
+            </button>
+          </div>
+        </div>
       )}
     </article>
   );

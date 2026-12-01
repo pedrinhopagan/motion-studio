@@ -6,8 +6,6 @@ import {
   ArrowUpRight,
   Check,
   Music2,
-  Copy,
-  Terminal,
   Code2,
 } from "lucide-react";
 import type { Project, ProjectFile } from "@shared/contracts";
@@ -20,7 +18,6 @@ import {
 } from "@/lib/format";
 import { EmptyState } from "@/components/EmptyState";
 import { CompareVersions } from "@/components/CompareVersions";
-import { useCopy } from "@/components/ui/Toast";
 import { FileShareActions } from "@/components/FileShareActions";
 import { ExportFile } from "@/components/ExportFile";
 
@@ -37,20 +34,7 @@ export function Versions({
 }) {
   const [compare, setCompare] = useState(false);
   const [exportFile, setExportFile] = useState<ProjectFile>();
-  const copy = useCopy();
   const videos = project.versions.flatMap((version) => version.videos);
-  const next =
-    Math.max(
-      0,
-      ...project.versions.map((version) =>
-        Number(version.name.match(/^v(\d+)$/)?.[1] ?? 0),
-      ),
-    ) + 1;
-  const audio = [...project.versions]
-    .reverse()
-    .flatMap((version) => version.files)
-    .find((file) => file.kind === "audio" && file.name === "trilha.wav");
-  const command = `bun tools/render.ts ${project.manifest.id} renders/${project.manifest.id}/v${next}/${project.manifest.id}.mp4 2${audio ? ` --audio ${audio.path}` : ""}`;
   const { mutate, isPending } = useStudioWrite({
     path: `/api/projects/${project.manifest.id}`,
     method: "PATCH",
@@ -131,9 +115,17 @@ export function Versions({
                         : ""}
                     </p>
                     <div>
-                      <FileShareActions id={project.manifest.id} file={file} root={root} />
-                      <button className="button small" onClick={() => setExportFile(file)}>
-                        <Download size={14} />Exportar
+                      <FileShareActions
+                        id={project.manifest.id}
+                        file={file}
+                        root={root}
+                      />
+                      <button
+                        className="button small"
+                        onClick={() => setExportFile(file)}
+                      >
+                        <Download size={14} />
+                        Exportar
                       </button>
                       <a
                         className="button small"
@@ -188,32 +180,6 @@ export function Versions({
           </section>
         ))}
       </div>
-      <div className="render-recipe">
-        <div>
-          <Terminal size={19} />
-          <h3>Próxima renderização</h3>
-          <span className="badge">Ferramenta do projeto</span>
-        </div>
-        <p>
-          Execute na raiz do projeto ou entregue o comando ao agent. O resultado
-          aparecerá na biblioteca.
-        </p>
-        <div className="command-line">
-          <code>{command}</code>
-          <button
-            className="icon-button"
-            aria-label="Copiar comando de renderização"
-            data-tooltip="Copiar comando"
-            onClick={() => void copy(command, "Comando copiado.")}
-          >
-            <Copy size={17} />
-          </button>
-        </div>
-        <p className="helper">
-          O render MP4 usa as ferramentas existentes com aceleração de GPU. A
-          fonte atual será usada.
-        </p>
-      </div>
       {compare && (
         <CompareVersions
           project={project}
@@ -221,7 +187,15 @@ export function Versions({
           onClose={() => setCompare(false)}
         />
       )}
-      {exportFile && <ExportFile project={project} initialFile={exportFile} origin={origin} root={root} onClose={() => setExportFile(undefined)} />}
+      {exportFile && (
+        <ExportFile
+          project={project}
+          initialFile={exportFile}
+          origin={origin}
+          root={root}
+          onClose={() => setExportFile(undefined)}
+        />
+      )}
     </div>
   );
 }

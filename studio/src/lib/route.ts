@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
-export type ProjectTab = "workspace" | "context" | "files" | "versions";
+export type ProjectTab =
+  "workspace" | "context" | "files" | "versions" | "settings";
 export type Route =
   | { page: "library" | "files" | "references" | "sounds" }
   | { page: "project"; id: string; tab: ProjectTab };
@@ -14,7 +15,9 @@ const pages: Record<string, Route> = {
 export function parseRoute(hash: string): Route {
   const path = hash.slice(1) || "/";
   const match =
-    /^\/projects\/([a-z0-9-]+)\/(workspace|context|files|versions)$/.exec(path);
+    /^\/projects\/([a-z0-9-]+)\/(workspace|context|files|versions|settings)$/.exec(
+      path,
+    );
   if (match) {
     return { page: "project", id: match[1], tab: match[2] as ProjectTab };
   }

@@ -98,7 +98,6 @@ export function fileTitle(file: ProjectFile) {
   return file.path.split("/").at(-2) ?? file.name;
 }
 
-// Nome legível de um arquivo de som: "clique-mouse-2.wav" vira "Clique mouse 2".
 export function audioTitle(path: string) {
   const words = path
     .split("/")
@@ -107,4 +106,14 @@ export function audioTitle(path: string) {
     .replace(/[-_]+/g, " ")
     .trim();
   return words.charAt(0).toLocaleUpperCase() + words.slice(1);
+}
+
+export function joinDisplayPath(root: string, relativePath: string) {
+  const separator = root.includes("\\") ? "\\" : "/";
+  const cleanRoot = root.replace(/[\\/]+$/, "");
+  const cleanRelative = relativePath
+    .replace(/^[\\/]+/, "")
+    .split("/")
+    .join(separator);
+  return `${cleanRoot}${separator}${cleanRelative}`;
 }

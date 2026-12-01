@@ -3,7 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Download, Link, LoaderCircle } from "lucide-react";
 import { exportedVideoSchema, type ExportVideoInput, type Project, type ProjectFile } from "@shared/contracts";
 import { mediaUrl, write } from "@/lib/api";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, joinDisplayPath } from "@/lib/format";
 import { Modal } from "@/components/Modal";
 import { Select } from "@/components/ui/Select";
 import { FileShareActions } from "@/components/FileShareActions";
@@ -45,7 +45,7 @@ export function ExportFile({ project, initialFile, origin, root, onClose }: {
           <>
             <div className="export-original">
               <div><strong>Arquivo original</strong><span>{formatBytes(file.size)}</span></div>
-              <code>{root}/{file.path}</code>
+              <code>{joinDisplayPath(root, file.path)}</code>
               <div className="export-actions">
                 <FileShareActions id={project.manifest.id} file={file} root={root} />
                 <button className="button small" onClick={() => void copy(mediaUrl(origin, file.path), "Link copiado.")}><Link size={14} />Copiar link</button>

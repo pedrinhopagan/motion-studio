@@ -9,10 +9,14 @@ import {
   ExternalLink,
   Check,
   Film,
+  Pencil,
+  X,
 } from "lucide-react";
 import {
-  applyAuditionChoices,
   auditionChoices,
+  type Audition,
+  type AuditionChoices,
+  type Library,
   type Project,
   type Note,
   type Manifest,
@@ -26,81 +30,88 @@ import {
   useStudioWrite,
   write,
 } from "@/lib/api";
-import { AuditionMixer } from "@/lib/audio";
-import { createClock } from "@/lib/clock";
+import type { Clock } from "@/lib/clock";
 import { cn, shortTime, statusLabels } from "@/lib/format";
 import { Timeline, SceneVariants } from "@/components/Timeline";
 import { SceneEditor } from "@/components/SceneEditor";
-import { ReviewNotes } from "@/components/ReviewNotes";
+import { ReviewNotes, type ReviewNoteDraft } from "@/components/ReviewNotes";
 import { Player } from "@/components/player/Player";
-import { usePlayback } from "@/components/player/usePlayback";
-import { useLivePlayback } from "@/components/player/useLivePlayback";
-import {
-  TrackPanel,
-  musicCandidates,
-  musicLabel,
-} from "@/components/audio/TrackPanel";
+import { useStagePlayback } from "@/components/player/useStagePlayback";
+import { TrackPanel } from "@/components/audio/TrackPanel";
+import { musicCandidates, musicLabel } from "@/lib/audio-decisions";
+import type { AgentRequest as Request } from "@/lib/agent-prompts";
+import { AgentRequest } from "@/components/AgentRequest";
+import { AudioLibraryPicker } from "@/components/audio/AudioLibraryPicker";
+import { useAudioSample } from "@/components/audio/useAudioSample";
 import { SoundLanes } from "@/components/audio/SoundLanes";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
-import { FileShareActions } from "@/components/FileShareActions";
 
 type InspectorTab = "project" | "notes";
 const inspectorTabs = [
   { id: "project", label: "Projeto", icon: SlidersHorizontal },
   { id: "notes", label: "Anotações", icon: MessageSquare },
 ] as const;
-// Quanto antes de um momento de efeito o vídeo começa, para ver a chegada.
 const hitLead = 0.6;
 
 export function Workspace({
   project,
   origin,
-  root,
+  library,
+  audition,
+  choices,
+  onChoices: setChoices,
   selected,
   onSelect,
+  clock,
+  noteDraft,
+  onNoteDraftChange,
 }: {
   project: Project;
   origin: string;
-  root: string;
+  library: Library;
+  audition: Audition;
+  choices: AuditionChoices;
+  onChoices: (choices: AuditionChoices) => void;
   selected: string;
   onSelect: (path: string) => void;
+  clock: Clock;
+  noteDraft: ReviewNoteDraft;
+  onNoteDraftChange: (draft: ReviewNoteDraft) => void;
 }) {
   const { manifest } = project;
   const mainFile =
-    manifest.approvedFile ?? project.latestVideo ?? project.source ?? "";
-  const [inspector, setInspector] = useState<InspectorTab>("project");
+    project.source ?? manifest.approvedFile ?? project.latestVideo ?? "";
+  const [inspector, setInspector] = useState<InspectorTab>("notes");
+  const fullscreenTarget = useRef<HTMLDivElement>(null);
+  const [fullscreenNotes, setFullscreenNotes] = useState(false);
   const [editScenes, setEditScenes] = useState(false);
-  const [choices, setChoices] = useState(() =>
-    auditionChoices(manifest.audition),
-  );
+  const [mutedLanes, setMutedLanes] = useState(() => new Set<string>());
+  const [request, setRequest] = useState<{
+    mode: "library" | "agent";
+    request: Request;
+  }>();
   const [focused, setFocused] = useState<string>();
   const [cursor, setCursor] = useState<{ layer: string; index: number }>();
-  const audition = useMemo(
-    () => applyAuditionChoices(manifest.audition, choices),
-    [manifest.audition, choices],
-  );
   const candidates = useMemo(() => musicCandidates(project), [project]);
-  const clock = useMemo(createClock, []);
-  const mixer = useRef<AuditionMixer>(undefined);
   const selectedFile = project.files.find((file) => file.path === selected);
   const isVideo = selectedFile?.kind === "video";
   const info = project.media[selected];
   const fps = info?.fps || manifest.fps;
   const audioUrl = (path: string) => {
     const file = project.files.find((entry) => entry.path === path);
-    return file ? fileUrl(origin, file) : "";
+    return file ? fileUrl(origin, file) : path ? mediaUrl(origin, path) : "";
   };
   const music = useQuery(audioOptions(audioUrl(audition.track)));
   const effectFiles = useMemo(
     () => [
       ...new Set(
-        manifest.audition.effects.flatMap((layer) =>
-          layer.options.map((option) => option.file),
+        audition.effects.flatMap((layer) =>
+          layer.selected ? [layer.selected] : [],
         ),
       ),
     ],
-    [manifest.audition.effects],
+    [audition.effects],
   );
   const effectBuffers = useQueries({
     queries: effectFiles.map((file) => audioOptions(audioUrl(file))),
@@ -114,14 +125,6 @@ export function Workspace({
       [effectFiles],
     ),
   });
-  const renderPlayback = usePlayback({
-    clock,
-    fps,
-    fallbackDuration: info?.duration || manifest.duration,
-    onFrame: (time, playing, rate) =>
-      mixer.current?.sync(time, renderPlayback.duration, playing, rate),
-    beforePlay: async () => await mixer.current?.resume(),
-  });
   const { mutate: chooseVariant, isPending: choosing } = useStudioWrite<{
     scene: string;
     selected: string;
@@ -131,7 +134,6 @@ export function Workspace({
     message: "Opção da cena escolhida.",
   });
 
-  // A fonte ao vivo recarrega quando qualquer fonte ou asset muda no disco.
   const sourceRevision = useMemo(
     () =>
       project.files
@@ -141,68 +143,86 @@ export function Workspace({
     [project.files],
   );
 
-  const livePlayback = useLivePlayback({
+  const stageRevision = `${selected}-${sourceRevision}`;
+  const sampleStopRef = useRef<() => void>(() => {});
+  const playback = useStagePlayback({
+    mode: isVideo ? "video" : "live",
     clock,
-    fps: manifest.fps,
-    duration: manifest.duration,
+    fps: isVideo ? fps : manifest.fps,
+    duration: isVideo ? info?.duration || manifest.duration : manifest.duration,
     origin,
-    revision: `${selected}-${sourceRevision}`,
-    enabled: !!selected && !isVideo,
-    onFrame: (time, playing, rate) =>
-      mixer.current?.sync(time, manifest.duration, playing, rate),
-    beforePlay: async () => await mixer.current?.resume(),
+    revision: stageRevision,
+    enabled: !!selected,
+    audition,
+    mutedLanes,
+    musicBuffer: music.data,
+    effectBuffers,
+    beforePlay: () => sampleStopRef.current(),
   });
-  const playback = isVideo ? renderPlayback : livePlayback;
+  const sample = useAudioSample(() => playback.pause());
+  sampleStopRef.current = sample.stop;
+
   const { seek } = playback;
-  const canPreview = !!selected && (isVideo || livePlayback.ready);
+  const canPreview = !!selected && playback.ready;
   const sourceUrl = `${mediaUrl(origin, selected)}?render&studio=${encodeURIComponent(location.origin)}`;
 
   useEffect(() => {
-    const instance = new AuditionMixer();
-    mixer.current = instance;
-    return () => {
-      instance.dispose();
-      mixer.current = undefined;
-    };
-  }, []);
+    const target = fullscreenTarget.current;
 
-  useEffect(() => {
-    const element = renderPlayback.video.current;
-    if (isVideo && element) {
-      mixer.current?.attach(element);
+    if (!target || document.fullscreenElement !== target) {
+      return;
     }
-  }, [isVideo, renderPlayback.video]);
+
+    target
+      .querySelector<HTMLElement>(
+        fullscreenNotes
+          ? "#preview-notes textarea"
+          : '[aria-controls="preview-notes"]',
+      )
+      ?.focus({ preventScroll: true });
+  }, [fullscreenNotes]);
 
   useEffect(() => {
-    mixer.current?.setBuffers(
-      audition.track ? music.data : undefined,
-      effectBuffers,
+    const key = sample.state?.key;
+
+    if (!key) {
+      return;
+    }
+
+    if (key === `music:${audition.track}`) {
+      sample.setVolume(audition.volume);
+      return;
+    }
+
+    const layer = audition.effects.find(
+      (entry) => key === `effect:${entry.id}:${entry.selected}`,
     );
-    mixer.current?.configure(audition);
-    mixer.current?.setOutput(playback.volume, playback.muted);
-    mixer.current?.sync(
-      clock.get(),
-      playback.duration,
-      playback.playing,
-      playback.speed,
-    );
-  }, [
-    audition,
-    music.data,
-    effectBuffers,
-    playback.volume,
-    playback.muted,
-    playback.duration,
-    playback.playing,
-    playback.speed,
-    clock,
-  ]);
+
+    if (layer) {
+      sample.setVolume(layer.volume);
+    } else {
+      sample.stop();
+    }
+  }, [audition, sample.state?.key]);
+
+  function toggleLane(key: string) {
+    setMutedLanes((current) => {
+      const next = new Set(current);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }
 
   function select(path: string, time = 0) {
+    sample.stop();
     if (path !== selected) {
       playback.pause();
       onSelect(path);
-      renderPlayback.load(time);
+      playback.load(time);
     } else {
       playback.seek(time);
     }
@@ -217,9 +237,10 @@ export function Workspace({
     }
     setFocused(layer);
     setCursor({ layer, index });
+    sample.stop();
     seek(Math.max(0, hit.time - hitLead));
     if (canPreview && !playback.playing) {
-      playback.toggle();
+      void playback.toggle();
     }
   }
 
@@ -233,6 +254,12 @@ export function Workspace({
           ? "instant"
           : "smooth",
       });
+  }
+
+  function newSound(mode: "library" | "agent", request: Request) {
+    sample.stop();
+    playback.pause();
+    setRequest({ mode, request });
   }
 
   const variantOptions = manifest.scenes.flatMap((scene) =>
@@ -271,21 +298,29 @@ export function Workspace({
       label: scene.name,
     })),
     ...(audition.track && audition.muffle.enabled
-      ? [
-          {
-            time: audition.muffle.until,
-            label: "A música abre",
+      ? [audition.muffle.until, ...audition.muffle.again]
+          .toSorted((a, b) => a - b)
+          .map((time, index) => ({
+            time,
+            label: index % 2 === 0 ? "A música abre" : "A música abafa",
             kind: "cue" as const,
-          },
-        ]
+          }))
       : []),
   ];
   const downloadUrl = `${mediaUrl(origin, selected)}?download`;
   const showLanes =
     !!audition.track || !!candidates.length || !!audition.effects.length;
 
+  function toggleFullscreenNotes() {
+    setInspector("notes");
+    setFullscreenNotes((open) => !open);
+  }
+
   return (
-    <div className="workspace">
+    <div
+      className={cn("workspace", fullscreenNotes && "fullscreen-notes-open")}
+      ref={fullscreenTarget}
+    >
       <div className="workspace-main">
         <div className="preview-panel">
           <div className="preview-toolbar">
@@ -321,13 +356,15 @@ export function Workspace({
                 <ExternalLink size={16} />
               </a>
             )}
-            {selectedFile && (
-              <FileShareActions
-                id={manifest.id}
-                file={selectedFile}
-                root={root}
-              />
-            )}
+            <button
+              className="button small ghost"
+              onClick={() =>
+                newSound("agent", { kind: "edit", time: clock.get() })
+              }
+            >
+              <Pencil size={14} />
+              Pedir ajustes
+            </button>
           </div>
           {!selected && (
             <div className="empty-stage">
@@ -336,38 +373,28 @@ export function Workspace({
               <p>Adicione uma fonte HTML ou um render nas pastas do projeto.</p>
             </div>
           )}
-          {isVideo && (
+          {!!selected && (
             <Player
               playback={playback}
               clock={clock}
-              src={fileUrl(origin, selectedFile)}
-              poster={thumbnailUrl(
-                manifest.id,
-                selected,
-                selectedFile.modifiedAt,
-              )}
-              downloadUrl={downloadUrl}
-              markers={markers}
-              overlay={
-                <span className="stage-dimensions">
-                  {info?.width || manifest.width} ×{" "}
-                  {info?.height || manifest.height}
-                </span>
+              src={isVideo && selectedFile ? fileUrl(origin, selectedFile) : sourceUrl}
+              poster={
+                isVideo && selectedFile
+                  ? thumbnailUrl(manifest.id, selected, selectedFile.modifiedAt)
+                  : undefined
               }
-            />
-          )}
-          {!!selected && !isVideo && (
-            <Player
-              playback={livePlayback}
-              clock={clock}
-              src={sourceUrl}
-              sourceRevision={`${selected}-${sourceRevision}`}
-              aspectRatio={manifest.width / manifest.height}
+              sourceRevision={!isVideo ? stageRevision : undefined}
+              aspectRatio={!isVideo ? manifest.width / manifest.height : undefined}
               downloadUrl={downloadUrl}
               markers={markers}
+              fullscreenTarget={fullscreenTarget}
+              notesOpen={fullscreenNotes}
+              onToggleNotes={toggleFullscreenNotes}
               overlay={
                 <span className="stage-dimensions">
-                  {manifest.width} × {manifest.height} · {manifest.fps} fps
+                  {isVideo
+                    ? `${info?.width || manifest.width} × ${info?.height || manifest.height}`
+                    : `${manifest.width} × ${manifest.height} · ${manifest.fps} fps`}
                 </span>
               }
             />
@@ -377,6 +404,12 @@ export function Workspace({
           project={project}
           origin={origin}
           clock={clock}
+          previewLabel={
+            selected === project.source
+              ? "HTML atual"
+              : (selectedFile?.name ?? "Prévia")
+          }
+          preview={selected}
           onSeek={seek}
           onEdit={() => setEditScenes(true)}
         >
@@ -389,11 +422,15 @@ export function Workspace({
               musicError={music.error?.message}
               effects={effectBuffers}
               focused={focused}
+              mutedLanes={mutedLanes}
+              original={!!isVideo}
+              onToggle={toggleLane}
               onFocus={setFocused}
               onEdit={editAudio}
               onSeek={seek}
               onHit={playHit}
               onOffset={(offset) => setChoices({ ...choices, offset })}
+              onMuffle={(muffle) => setChoices({ ...choices, muffle })}
             />
           )}
         </Timeline>
@@ -407,21 +444,50 @@ export function Workspace({
             duration={playback.duration}
             canPreview={canPreview}
             playing={playback.playing}
-            musicLoading={music.isFetching}
+            isVideo={!!isVideo}
             focused={focused}
             cursor={cursor}
+            sample={sample.state}
             onFocus={setFocused}
             onHit={playHit}
-            onListen={playback.toggle}
-            onSample={(layer, file) => {
+            onListen={() => {
+              sample.stop();
+              void playback.toggle();
+            }}
+            onNewSound={newSound}
+            onMusicSample={(file, offset, toggle) => {
+              if (!file) {
+                sample.stop();
+                return;
+              }
+              void sample.play(
+                {
+                  key: `music:${file}`,
+                  url: audioUrl(file),
+                  kind: "music",
+                  volume: audition.volume,
+                  offset,
+                },
+                toggle,
+              );
+            }}
+            onSample={(layer, file, toggle) => {
+              if (!file) {
+                sample.stop();
+                return;
+              }
               const option = layer.options.find((entry) => entry.file === file);
-              const buffer = effectBuffers.get(file);
-              if (option && buffer && !option.stem) {
-                void mixer.current
-                  ?.resume()
-                  .then(() =>
-                    mixer.current?.play(option, buffer, layer.volume),
-                  );
+              if (option) {
+                void sample.play(
+                  {
+                    key: `effect:${layer.id}:${file}`,
+                    url: audioUrl(file),
+                    kind: "effect",
+                    volume: layer.volume,
+                    option,
+                  },
+                  toggle,
+                );
               }
             }}
           />
@@ -430,6 +496,7 @@ export function Workspace({
           scenes={manifest.scenes}
           clock={clock}
           project={project}
+          origin={origin}
           preview={selected}
           choosing={choosing}
           onPreview={(file, time) => select(file ?? mainFile, time)}
@@ -438,7 +505,22 @@ export function Workspace({
           }
         />
       </div>
-      <aside className="inspector">
+      <aside
+        className="inspector"
+        id="preview-notes"
+        aria-label="Anotações e projeto"
+      >
+        <div className="fullscreen-notes-heading">
+          <h2>Anotações</h2>
+          <button
+            className="icon-button"
+            aria-label="Fechar painel de anotações"
+            data-tooltip="Fechar anotações"
+            onClick={toggleFullscreenNotes}
+          >
+            <X size={17} />
+          </button>
+        </div>
         <div className="inspector-tabs" role="tablist">
           {inspectorTabs.map((item) => (
             <button
@@ -456,19 +538,40 @@ export function Workspace({
         {inspector === "project" && (
           <ProjectInspector project={project} selected={selected} />
         )}
-        {inspector === "notes" && (
+        <div hidden={inspector !== "notes"}>
           <ReviewNotes
             project={project}
             clock={clock}
             selected={selected}
+            draft={noteDraft}
+            onDraftChange={onNoteDraftChange}
             onSeek={(note: Note) =>
               note.file ? select(note.file, note.time) : seek(note.time ?? 0)
             }
           />
-        )}
+        </div>
       </aside>
       {editScenes && (
         <SceneEditor project={project} onClose={() => setEditScenes(false)} />
+      )}
+      {request?.mode === "agent" && (
+        <AgentRequest
+          project={project}
+          audition={audition}
+          request={request.request}
+          preview={selected}
+          onClose={() => setRequest(undefined)}
+        />
+      )}
+      {request?.mode === "library" && (
+        <AudioLibraryPicker
+          library={library}
+          project={project}
+          choices={auditionChoices(audition)}
+          request={request.request}
+          onChange={setChoices}
+          onClose={() => setRequest(undefined)}
+        />
       )}
     </div>
   );
@@ -562,8 +665,8 @@ function ProjectInspector({
           </div>
         </dl>
       </div>
-      <div className="inspector-section">
-        <h3>Pastas do projeto</h3>
+      <details className="inspector-section inspector-folders">
+        <summary>Pastas do projeto</summary>
         <div className="folder-links">
           {folders.map((folder) => (
             <button
@@ -585,7 +688,7 @@ function ProjectInspector({
             </button>
           ))}
         </div>
-      </div>
+      </details>
       <div className="inspector-section">
         <h3>Versão escolhida</h3>
         {manifest.approvedFile ? (
